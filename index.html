@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>media player v10 by tailznic</title>
+    <title>media player v11 by tailznic</title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
         :root, [data-theme="dark"] {
@@ -225,13 +225,16 @@
         .comment-body { line-height: 1.4; word-break: break-word; }
         .reply-badge { color: var(--accent); font-size: 11px; font-weight: 600; margin-right: 4px; }
         .comment-actions {
-            display: flex; gap: 10px; margin-top: 7px; font-size: 11px;
+            display: flex; align-items: center; gap: 12px; margin-top: 7px; font-size: 11px;
         }
         .comment-link-btn {
             background: transparent; border: none; padding: 0;
             color: var(--text-muted); font-size: 11px; cursor: pointer;
+            display: inline-flex; align-items: center; gap: 4px;
+            font-variant-numeric: tabular-nums;
         }
         .comment-link-btn:hover { color: var(--text-main); }
+        .comment-link-btn.liked { color: var(--accent); font-weight: 600; }
         .comment-link-btn.danger:hover { color: var(--accent); }
 
         .reply-banner {
@@ -547,7 +550,7 @@
             theme: 'dark',
             speed: 1,
             unmutedStart: true
-        }, JSON.parse(localStorage.getItem('v10_prefs') || '{}'));
+        }, JSON.parse(localStorage.getItem('v11_prefs') || '{}'));
 
         let currentUser = null;
         let currentProfile = null;
@@ -584,7 +587,7 @@
                 : `Выбрано: ${file.name} (${mb} МБ) — нажми «Опубликовать» для загрузки`;
         });
 
-        function savePrefs() { localStorage.setItem('v10_prefs', JSON.stringify(prefs)); }
+        function savePrefs() { localStorage.setItem('v11_prefs', JSON.stringify(prefs)); }
 
         function showToast(text) {
             const toast = document.getElementById('toast');
@@ -651,7 +654,6 @@
         function computeFeedScore(item, seenSet) {
             let score = 0;
 
-            // Свежесть: новые посты из БД получают высокий буст за последние часы/дни
             if (item.source === 'db' && item.createdAt) {
                 const ageHours = Math.max(0, (Date.now() - new Date(item.createdAt).getTime()) / 3600000);
                 if (ageHours <= 1) score += 85;
@@ -660,23 +662,18 @@
                 else if (ageHours <= 72) score += 25;
                 else score += Math.max(2, 15 - ageHours / 24);
             } else {
-                // Legacy / GitHub ролики тоже участвуют с умеренным базовым весом
                 score += 12;
             }
 
-            // Вовлечённость (лайки и комментарии) с логарифмическим затуханием
             const likes = item.likes || 0;
             const comments = (item.comments || []).length;
             score += Math.min(35, Math.log1p(likes) * 8 + Math.log1p(comments) * 6);
 
-            // Новые ещё не просмотренные ролики в приоритете
             const isSeen = seenSet.has(item.url);
             if (!isSeen) score += 40;
             else score -= 35;
 
-            // Лёгкий рандом для живости ленты и шанса для редких роликов
             score += Math.random() * 26;
-
             return score;
         }
 
@@ -763,7 +760,6 @@
             const uniqueAdded = added.filter(it => !existingIds.has(String(it.id)));
             feedItems = [...uniqueAdded, ...feedItems];
 
-            // Ставим свежее видео первым в очередь рекомендаций
             const rankedRest = rankRecommendations(feedItems, uniqueAdded[0]?.id || null);
             unviewedItems = [...uniqueAdded, ...rankedRest];
 
@@ -1104,7 +1100,7 @@
             }
         }
 
-        // --- ЛАЙКИ И КОММЕНТАРИИ ---
+        // --- ЛАЙКИ ВИДЕО И КОММЕНТАРИЕВ ---
         async function hydrateLikesAndComments(items) {
             if (!items || !items.length) return;
 
@@ -1112,6 +1108,8 @@
             if (!targets.length) return;
 
             const mapByTarget = Object.fromEntries(items.map(it => [it.targetId, it]));
+            const commentById = new Map();
+
             items.forEach(it => {
                 it.likes = 0;
                 it.likedByCurrentUser = false;
@@ -1146,18 +1144,43 @@
                         const timeStr = row.created_at
                             ? new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                             : '';
-                        target.comments.push({
+                        const commentObj = {
                             id: row.id,
                             userId: row.user_id || '',
                             author: row.author_name || 'user',
                             text: row.text,
                             time: timeStr,
                             parentId: row.parent_id || null,
-                            replyToAuthor: row.reply_to_author || ''
-                        });
+                            replyToAuthor: row.reply_to_author || '',
+                            likes: 0,
+                            likedByCurrentUser: false
+                        };
+                        target.comments.push(commentObj);
+                        if (row.id) commentById.set(row.id, commentObj);
                     });
                 }
             } catch (_) {}
+
+            const commentIds = Array.from(commentById.keys());
+            if (commentIds.length) {
+                try {
+                    const { data: cLikes } = await sb
+                        .from('comment_likes')
+                        .select('comment_id, user_id')
+                        .in('comment_id', commentIds);
+
+                    if (Array.isArray(cLikes)) {
+                        cLikes.forEach(row => {
+                            const cObj = commentById.get(row.comment_id);
+                            if (!cObj) return;
+                            cObj.likes += 1;
+                            if (currentUser && row.user_id === currentUser.id) {
+                                cObj.likedByCurrentUser = true;
+                            }
+                        });
+                    }
+                } catch (_) {}
+            }
         }
 
         function getCurrentItem() {
@@ -1229,6 +1252,55 @@
                     item.likedByCurrentUser = prevLiked;
                     item.likes = prevCount;
                     refreshSocialUI();
+                    showToast(error.message);
+                }
+            }
+        }
+
+        async function toggleCommentLike(commentId) {
+            const item = getCurrentItem();
+            if (!item || !commentId) return;
+
+            if (!currentUser) {
+                showToast('Войди в аккаунт, чтобы лайкать комментарии');
+                openAuthSheet();
+                return;
+            }
+
+            const cObj = (item.comments || []).find(c => String(c.id) === String(commentId));
+            if (!cObj) return;
+
+            const prevLiked = Boolean(cObj.likedByCurrentUser);
+            const prevCount = cObj.likes || 0;
+
+            if (prevLiked) {
+                cObj.likedByCurrentUser = false;
+                cObj.likes = Math.max(0, prevCount - 1);
+                renderComments();
+
+                const { error } = await sb.from('comment_likes')
+                    .delete()
+                    .eq('comment_id', commentId)
+                    .eq('user_id', currentUser.id);
+
+                if (error) {
+                    cObj.likedByCurrentUser = prevLiked;
+                    cObj.likes = prevCount;
+                    renderComments();
+                    showToast(error.message);
+                }
+            } else {
+                cObj.likedByCurrentUser = true;
+                cObj.likes = prevCount + 1;
+                renderComments();
+
+                const { error } = await sb.from('comment_likes')
+                    .insert({ comment_id: commentId, user_id: currentUser.id });
+
+                if (error) {
+                    cObj.likedByCurrentUser = prevLiked;
+                    cObj.likes = prevCount;
+                    renderComments();
                     showToast(error.message);
                 }
             }
@@ -1332,6 +1404,11 @@
                     ? `<span class="reply-badge">→ @${escapeHtml(c.replyToAuthor)}</span>`
                     : '';
 
+                const isLiked = Boolean(c.likedByCurrentUser);
+                const likeBtn = c.id
+                    ? `<button type="button" class="comment-link-btn ${isLiked ? 'liked' : ''}" onclick="toggleCommentLike('${escapeHtml(c.id)}')">${isLiked ? '❤️' : '🤍'} <span>${c.likes || 0}</span></button>`
+                    : '';
+
                 const isOwn = Boolean(currentUser && c.userId && c.userId === currentUser.id);
                 const deleteBtn = (isOwn && c.id)
                     ? `<button type="button" class="comment-link-btn danger" onclick="deleteComment('${escapeHtml(c.id)}')">Удалить</button>`
@@ -1352,6 +1429,7 @@
                         </div>
                         <div class="comment-body">${replyPrefix}${escapeHtml(c.text)}</div>
                         <div class="comment-actions">
+                            ${likeBtn}
                             ${replyBtn}
                             ${deleteBtn}
                         </div>
@@ -1402,7 +1480,9 @@
                 text: inserted?.text || text,
                 time: createdTime,
                 parentId: inserted?.parent_id || parentId,
-                replyToAuthor: inserted?.reply_to_author || replyToAuthor
+                replyToAuthor: inserted?.reply_to_author || replyToAuthor,
+                likes: 0,
+                likedByCurrentUser: false
             }];
 
             input.value = '';
