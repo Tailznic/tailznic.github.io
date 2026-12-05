@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>media player v7 by tailznic</title>
+    <title>media player v8 by tailznic</title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
         :root, [data-theme="dark"] {
@@ -486,7 +486,7 @@
             theme: 'dark',
             speed: 1,
             unmutedStart: true
-        }, JSON.parse(localStorage.getItem('v7_prefs') || '{}'));
+        }, JSON.parse(localStorage.getItem('v8_prefs') || '{}'));
 
         let currentUser = null;
         let currentProfile = null;
@@ -518,7 +518,7 @@
                 : `Выбрано: ${file.name} (${mb} МБ) — нажми «Опубликовать» для загрузки`;
         });
 
-        function savePrefs() { localStorage.setItem('v7_prefs', JSON.stringify(prefs)); }
+        function savePrefs() { localStorage.setItem('v8_prefs', JSON.stringify(prefs)); }
 
         function showToast(text) {
             const toast = document.getElementById('toast');
@@ -772,7 +772,7 @@
                         ? `<video src="${escapeHtml(it.url)}#t=0.2" preload="metadata" muted playsinline></video>`
                         : `<img src="${escapeHtml(it.url)}" alt="" loading="lazy">`;
                     return `
-                        <div class="tiktok-tile" onclick="closeSheet('profile-sheet'); jumpToItemById('${it.id}')">
+                        <div class="tiktok-tile" onclick="closeSheet('profile-sheet'); jumpToItemById('${escapeHtml(it.id)}')">
                             ${mediaTag}
                             <div class="tiktok-tile-overlay">
                                 <div class="tiktok-tile-title">${escapeHtml(it.title)}</div>
@@ -870,24 +870,25 @@
             }
         }
 
-        // --- ЛАЙКИ И КОММЕНТАРИИ ---
+        // --- ЛАЙКИ И КОММЕНТАРИИ ДЛЯ ЛЮБОГО ВИДЕО (DB И GITHUB) ---
         async function hydrateLikesAndComments(items) {
-            const dbItems = items.filter(it => it.source === 'db' && it.id);
-            if (!dbItems.length) return;
+            if (!items || !items.length) return;
 
-            const ids = dbItems.map(it => it.id);
-            const mapById = Object.fromEntries(dbItems.map(it => [it.id, it]));
-            dbItems.forEach(it => {
+            const targets = items.map(it => it.targetId).filter(Boolean);
+            if (!targets.length) return;
+
+            const mapByTarget = Object.fromEntries(items.map(it => [it.targetId, it]));
+            items.forEach(it => {
                 it.likes = 0;
                 it.likedByCurrentUser = false;
                 it.comments = [];
             });
 
             try {
-                const { data: likesRows } = await sb.from('post_likes').select('post_id, user_id').in('post_id', ids);
+                const { data: likesRows } = await sb.from('post_likes').select('target_id, user_id').in('target_id', targets);
                 if (Array.isArray(likesRows)) {
                     likesRows.forEach(row => {
-                        const target = mapById[row.post_id];
+                        const target = mapByTarget[row.target_id];
                         if (!target) return;
                         target.likes += 1;
                         if (currentUser && row.user_id === currentUser.id) {
@@ -900,13 +901,13 @@
             try {
                 const { data: commentRows } = await sb
                     .from('post_comments')
-                    .select('id, post_id, user_id, author_name, text, created_at')
-                    .in('post_id', ids)
+                    .select('id, target_id, user_id, author_name, text, created_at')
+                    .in('target_id', targets)
                     .order('created_at', { ascending: false });
 
                 if (Array.isArray(commentRows)) {
                     commentRows.forEach(row => {
-                        const target = mapById[row.post_id];
+                        const target = mapByTarget[row.target_id];
                         if (!target) return;
                         const timeStr = row.created_at
                             ? new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -954,13 +955,6 @@
             const item = getCurrentItem();
             if (!item) return;
 
-            if (item.source !== 'db') {
-                item.likedByCurrentUser = !item.likedByCurrentUser;
-                item.likes = Math.max(0, (item.likes || 0) + (item.likedByCurrentUser ? 1 : -1));
-                refreshSocialUI();
-                return;
-            }
-
             if (!currentUser) {
                 showToast('Войди в аккаунт, чтобы ставить лайки');
                 openAuthSheet();
@@ -977,7 +971,7 @@
 
                 const { error } = await sb.from('post_likes')
                     .delete()
-                    .eq('post_id', item.id)
+                    .eq('target_id', item.targetId)
                     .eq('user_id', currentUser.id);
 
                 if (error) {
@@ -992,7 +986,7 @@
                 refreshSocialUI();
 
                 const { error } = await sb.from('post_likes')
-                    .insert({ post_id: item.id, user_id: currentUser.id });
+                    .insert({ target_id: item.targetId, user_id: currentUser.id });
 
                 if (error) {
                     item.likedByCurrentUser = prevLiked;
@@ -1032,7 +1026,7 @@
             const text = input.value.trim();
             if (!text) return;
 
-            if (item.source === 'db' && !currentUser) {
+            if (!currentUser) {
                 showToast('Войди в аккаунт, чтобы оставлять комментарии');
                 openAuthSheet();
                 return;
@@ -1041,29 +1035,25 @@
             const author = getMyDisplayName();
             const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-            if (item.source === 'db') {
-                const { data: inserted, error } = await sb.from('post_comments').insert({
-                    post_id: item.id,
-                    user_id: currentUser.id,
-                    author_name: author,
-                    text: text
-                }).select('id, author_name, text, created_at').single();
+            const { data: inserted, error } = await sb.from('post_comments').insert({
+                target_id: item.targetId,
+                user_id: currentUser.id,
+                author_name: author,
+                text: text
+            }).select('id, author_name, text, created_at').single();
 
-                if (error) return showToast(error.message);
+            if (error) return showToast(error.message);
 
-                const createdTime = inserted?.created_at
-                    ? new Date(inserted.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                    : time;
+            const createdTime = inserted?.created_at
+                ? new Date(inserted.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                : time;
 
-                item.comments = [{
-                    id: inserted?.id,
-                    author: inserted?.author_name || author,
-                    text: inserted?.text || text,
-                    time: createdTime
-                }, ...(item.comments || [])];
-            } else {
-                item.comments = [{ author, text, time }, ...(item.comments || [])];
-            }
+            item.comments = [{
+                id: inserted?.id,
+                author: inserted?.author_name || author,
+                text: inserted?.text || text,
+                time: createdTime
+            }, ...(item.comments || [])];
 
             input.value = '';
             renderComments();
@@ -1087,7 +1077,7 @@
             }
 
             box.innerHTML = matches.map(it => `
-                <div class="search-item" onclick="selectSearchItem('${it.id}')">
+                <div class="search-item" onclick="selectSearchItem('${escapeHtml(it.id)}')">
                     <div>
                         <div><strong>${escapeHtml(it.title)}</strong></div>
                         <div class="comment-meta">@${escapeHtml(getAuthorDisplay(it))} ${it.tags ? '· ' + escapeHtml(it.tags) : ''}</div>
@@ -1147,7 +1137,7 @@
         function closeSheet(id) { document.getElementById(id).classList.remove('open'); }
         function closeOnBackdrop(e, id) { if (e.target.id === id) closeSheet(id); }
 
-        // --- НАДЁЖНАЯ ПАУЗА И ПЕРЕМОТКА (БЕЗ РЕАКЦИИ НА УДЕРЖАНИЕ/ОТПУСКАНИЕ) ---
+        // --- НАДЁЖНАЯ ПАУЗА И ПЕРЕМОТКА ---
         function getActiveVideo() {
             const v = document.getElementById('v' + currentIdx);
             return (v && v.style.display !== 'none') ? v : null;
@@ -1214,6 +1204,7 @@
         function normalizeDbPost(row) {
             return {
                 id: row.id,
+                targetId: 'db:' + row.id,
                 title: row.title,
                 tags: row.tags || '',
                 author: row.author_name || '',
@@ -1244,6 +1235,7 @@
                         const name = decodeURIComponent(f.name);
                         items.push({
                             id: 'gh_' + name,
+                            targetId: 'gh:' + name,
                             title: name,
                             tags: 'github media',
                             author: GH_USER,
