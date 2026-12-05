@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>media player v9 by tailznic</title>
+    <title>media player v10 by tailznic</title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
         :root, [data-theme="dark"] {
@@ -107,6 +107,19 @@
         }
         .top-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
         .top-right { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
+
+        #new-video-banner {
+            position: fixed; top: 66px; left: 50%; transform: translateX(-50%) translateY(-14px);
+            z-index: 75; pointer-events: auto; cursor: pointer;
+            display: none; align-items: center; gap: 8px;
+            background: var(--accent); color: #fff; border: none;
+            border-radius: 999px; padding: 8px 16px; font-size: 12px; font-weight: 700;
+            box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+            opacity: 0; transition: opacity 0.2s ease, transform 0.2s ease;
+        }
+        #new-video-banner.visible {
+            display: inline-flex; opacity: 1; transform: translateX(-50%) translateY(0);
+        }
 
         .media-chip {
             pointer-events: auto; cursor: pointer;
@@ -349,6 +362,11 @@
             </div>
         </div>
 
+        <button id="new-video-banner" type="button" onclick="refreshFeedWithNewVideos()">
+            <span>↑</span>
+            <span id="new-video-banner-text">Новое видео · Обновить ленту</span>
+        </button>
+
         <div id="c1" class="container">
             <video id="v1" class="content" playsinline loop></video>
             <img id="i1" class="content" style="display:none">
@@ -523,30 +541,35 @@
         const GH_USER = 'Tailznic', GH_REPO = 'tailznic.github.io', GH_FOLDER = 'media';
         const MAX_VIDEO_BYTES = 10 * 1024 * 1024;
         const MAX_AVATAR_BYTES = 500 * 1024;
+        const NEW_VIDEO_POLL_MS = 20000;
 
         const prefs = Object.assign({
             theme: 'dark',
             speed: 1,
             unmutedStart: true
-        }, JSON.parse(localStorage.getItem('v9_prefs') || '{}'));
+        }, JSON.parse(localStorage.getItem('v10_prefs') || '{}'));
 
         let currentUser = null;
         let currentProfile = null;
         let profilesMap = {};
         let feedItems = [];
+        let pendingNewItems = [];
         let unviewedItems = [], history = [], historyIdx = -1;
         let startY = 0, currentY = 0, isDragging = false, isAnimating = false, movedDistance = 0;
         let currentIdx = 1;
         let isSeeking = false;
         let isUploadingVideo = false;
         let manualPaused = false;
-        let replyTarget = null; // { parentId, replyToAuthor }
+        let replyTarget = null;
+        let pollTimerId = null;
 
         const fill = document.getElementById('progress-fill');
         const progressContainer = document.getElementById('progress-container');
         const errTag = document.getElementById('error-overlay');
         const app = document.getElementById('app');
         const pauseIndicator = document.getElementById('pause-indicator');
+        const newVideoBanner = document.getElementById('new-video-banner');
+        const newVideoBannerText = document.getElementById('new-video-banner-text');
 
         document.getElementById('upload-file').addEventListener('change', (e) => {
             const file = e.target.files && e.target.files[0];
@@ -561,7 +584,7 @@
                 : `Выбрано: ${file.name} (${mb} МБ) — нажми «Опубликовать» для загрузки`;
         });
 
-        function savePrefs() { localStorage.setItem('v9_prefs', JSON.stringify(prefs)); }
+        function savePrefs() { localStorage.setItem('v10_prefs', JSON.stringify(prefs)); }
 
         function showToast(text) {
             const toast = document.getElementById('toast');
@@ -615,6 +638,158 @@
             applyInitialPrefsUI();
             init();
         }
+
+        // --- АЛГОРИТМ РЕКОМЕНДАЦИЙ ("РЕКИ") ---
+        function getSeenUrls() {
+            try {
+                return JSON.parse(localStorage.getItem('seen_media') || '[]');
+            } catch (_) {
+                return [];
+            }
+        }
+
+        function computeFeedScore(item, seenSet) {
+            let score = 0;
+
+            // Свежесть: новые посты из БД получают высокий буст за последние часы/дни
+            if (item.source === 'db' && item.createdAt) {
+                const ageHours = Math.max(0, (Date.now() - new Date(item.createdAt).getTime()) / 3600000);
+                if (ageHours <= 1) score += 85;
+                else if (ageHours <= 6) score += 65;
+                else if (ageHours <= 24) score += 45;
+                else if (ageHours <= 72) score += 25;
+                else score += Math.max(2, 15 - ageHours / 24);
+            } else {
+                // Legacy / GitHub ролики тоже участвуют с умеренным базовым весом
+                score += 12;
+            }
+
+            // Вовлечённость (лайки и комментарии) с логарифмическим затуханием
+            const likes = item.likes || 0;
+            const comments = (item.comments || []).length;
+            score += Math.min(35, Math.log1p(likes) * 8 + Math.log1p(comments) * 6);
+
+            // Новые ещё не просмотренные ролики в приоритете
+            const isSeen = seenSet.has(item.url);
+            if (!isSeen) score += 40;
+            else score -= 35;
+
+            // Лёгкий рандом для живости ленты и шанса для редких роликов
+            score += Math.random() * 26;
+
+            return score;
+        }
+
+        function rankRecommendations(items, excludeCurrentId = null) {
+            const seenSet = new Set(getSeenUrls());
+            const pool = excludeCurrentId
+                ? items.filter(it => String(it.id) !== String(excludeCurrentId))
+                : [...items];
+
+            const sourceList = pool.length ? pool : [...items];
+            return sourceList
+                .map(item => ({ item, score: computeFeedScore(item, seenSet) }))
+                .sort((a, b) => b.score - a.score)
+                .map(entry => entry.item);
+        }
+
+        function rebuildRecommendationQueue(keepCurrentItem = true) {
+            const current = keepCurrentItem ? getCurrentItem() : null;
+            unviewedItems = rankRecommendations(feedItems, current ? current.id : null);
+        }
+
+        // --- БАННЕР И ПРОВЕРКА НОВЫХ ВИДЕО ---
+        function updateNewVideoBanner() {
+            if (!pendingNewItems.length) {
+                newVideoBanner.classList.remove('visible');
+                return;
+            }
+            const count = pendingNewItems.length;
+            newVideoBannerText.innerText = count === 1
+                ? 'Вышло новое видео · Обновить ленту'
+                : `Новых видео: ${count} · Обновить ленту`;
+            newVideoBanner.classList.add('visible');
+        }
+
+        async function checkForNewVideos() {
+            if (!feedItems.length) return;
+            try {
+                const { data: latestRows } = await sb
+                    .from('posts')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(20);
+
+                if (!Array.isArray(latestRows) || !latestRows.length) return;
+
+                const existingIds = new Set(feedItems.map(it => String(it.id)));
+                const existingUrls = new Set(feedItems.map(it => it.url));
+
+                const freshItems = latestRows
+                    .map(normalizeDbPost)
+                    .filter(it => !existingIds.has(String(it.id)) && !existingUrls.has(it.url));
+
+                if (!freshItems.length) return;
+
+                await loadProfilesMap();
+                await hydrateLikesAndComments(freshItems);
+
+                const pendingIds = new Set(pendingNewItems.map(it => String(it.id)));
+                freshItems.forEach(it => {
+                    if (!pendingIds.has(String(it.id))) {
+                        pendingNewItems.push(it);
+                    }
+                });
+
+                updateNewVideoBanner();
+            } catch (_) {}
+        }
+
+        async function refreshFeedWithNewVideos() {
+            if (!pendingNewItems.length) {
+                await checkForNewVideos();
+                if (!pendingNewItems.length) {
+                    newVideoBanner.classList.remove('visible');
+                    showToast('Новых видео пока нет');
+                    return;
+                }
+            }
+
+            const added = [...pendingNewItems];
+            pendingNewItems = [];
+            newVideoBanner.classList.remove('visible');
+
+            const existingIds = new Set(feedItems.map(it => String(it.id)));
+            const uniqueAdded = added.filter(it => !existingIds.has(String(it.id)));
+            feedItems = [...uniqueAdded, ...feedItems];
+
+            // Ставим свежее видео первым в очередь рекомендаций
+            const rankedRest = rankRecommendations(feedItems, uniqueAdded[0]?.id || null);
+            unviewedItems = [...uniqueAdded, ...rankedRest];
+
+            const nextFresh = unviewedItems.shift();
+            if (nextFresh) {
+                historyIdx++;
+                history.splice(historyIdx, 0, nextFresh);
+                switchImmediatelyToHistoryIndex(historyIdx);
+                const peek = unviewedItems[0];
+                if (peek) prepareContainer(currentIdx === 1 ? 2 : 1, peek.url);
+                showToast(`Добавлено новых видео: ${uniqueAdded.length}`);
+            }
+        }
+
+        function startNewVideoPolling() {
+            if (pollTimerId) clearInterval(pollTimerId);
+            pollTimerId = setInterval(() => {
+                if (!document.hidden) checkForNewVideos();
+            }, NEW_VIDEO_POLL_MS);
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (!document.hidden && feedItems.length) {
+                checkForNewVideos();
+            }
+        });
 
         // --- ПРОФИЛИ И АККАУНТ ---
         async function loadProfilesMap() {
@@ -909,13 +1084,17 @@
 
                 const newItem = normalizeDbPost(inserted);
                 feedItems.unshift(newItem);
+                pendingNewItems = pendingNewItems.filter(it => String(it.id) !== String(newItem.id));
+                updateNewVideoBanner();
+                rebuildRecommendationQueue(false);
+
                 fileInput.value = '';
                 infoEl.innerText = 'Файл не выбран';
                 titleInput.value = '';
                 tagsInput.value = '';
                 closeSheet('upload-sheet');
                 jumpToItem(newItem);
-                showToast('Видео опубликовано');
+                showToast('Видео опубликовано и добавлено в реки');
             } catch (err) {
                 showToast(err.message || 'Ошибка загрузки');
             } finally {
@@ -925,7 +1104,7 @@
             }
         }
 
-        // --- ЛАЙКИ И КОММЕНТАРИИ (ОТВЕТЫ, УДАЛЕНИЕ, АВАТАРКИ, ПЕРЕХОД В ПРОФИЛЬ) ---
+        // --- ЛАЙКИ И КОММЕНТАРИИ ---
         async function hydrateLikesAndComments(items) {
             if (!items || !items.length) return;
 
@@ -1120,7 +1299,6 @@
                 children.forEach(ch => ordered.push(ch));
             });
 
-            // На случай если родитель был удалён, но остался parentId
             (comments || []).forEach(c => {
                 const alreadyAdded = ordered.some(x => x.comment === c);
                 if (!alreadyAdded) ordered.push({ comment: c, isReply: true });
@@ -1402,6 +1580,7 @@
                 tags: row.tags || '',
                 author: row.author_name || '',
                 authorId: row.author_id || '',
+                createdAt: row.created_at || null,
                 url: row.media_url,
                 likes: 0,
                 likedByCurrentUser: false,
@@ -1433,6 +1612,7 @@
                             tags: 'github media',
                             author: GH_USER,
                             authorId: '',
+                            createdAt: null,
                             url: f.download_url,
                             likes: 0,
                             likedByCurrentUser: false,
@@ -1448,13 +1628,7 @@
             feedItems = items;
             if (!feedItems.length) return;
 
-            const seen = JSON.parse(localStorage.getItem('seen_media') || '[]');
-            unviewedItems = feedItems.filter(it => !seen.includes(it.url));
-            if (!unviewedItems.length) {
-                unviewedItems = [...feedItems];
-                localStorage.removeItem('seen_media');
-            }
-            unviewedItems.sort(() => Math.random() - 0.5);
+            unviewedItems = rankRecommendations(feedItems);
 
             const paramM = new URLSearchParams(location.search).get('m');
             if (paramM) {
@@ -1463,6 +1637,7 @@
             }
 
             startFirstVideo();
+            startNewVideoPolling();
         }
 
         function startFirstVideo() {
@@ -1502,9 +1677,10 @@
         }
 
         function saveSeen(url) {
-            let seen = JSON.parse(localStorage.getItem('seen_media') || '[]');
+            let seen = getSeenUrls();
             if (!seen.includes(url)) {
                 seen.push(url);
+                if (seen.length > 300) seen = seen.slice(-300);
                 localStorage.setItem('seen_media', JSON.stringify(seen));
             }
         }
@@ -1681,7 +1857,19 @@
             if (dir > 0) {
                 historyIdx++;
                 if (!history[historyIdx]) {
-                    const nextItem = unviewedItems.shift() || feedItems[Math.floor(Math.random() * feedItems.length)];
+                    if (!unviewedItems.length) {
+                        rebuildRecommendationQueue(true);
+                    }
+                    const currentId = getCurrentItem()?.id;
+                    let nextItem = unviewedItems.shift();
+                    if (nextItem && String(nextItem.id) === String(currentId) && unviewedItems.length) {
+                        nextItem = unviewedItems.shift();
+                    }
+                    if (!nextItem) {
+                        const candidates = feedItems.filter(it => String(it.id) !== String(currentId));
+                        const pool = candidates.length ? candidates : feedItems;
+                        nextItem = pool[Math.floor(Math.random() * pool.length)];
+                    }
                     history.push(nextItem);
                     saveSeen(nextItem.url);
                 }
