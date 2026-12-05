@@ -3,15 +3,16 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>media player v2 by tailznic</title>
+    <title>media player v3 by tailznic</title>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
         :root, [data-theme="dark"] {
             --bg-main: #000000;
-            --bg-panel: rgba(20, 20, 24, 0.92);
+            --bg-panel: rgba(20, 20, 24, 0.94);
             --bg-btn: rgba(255, 255, 255, 0.12);
             --bg-btn-hover: rgba(255, 255, 255, 0.22);
             --text-main: #ffffff;
-            --text-muted: rgba(255, 255, 255, 0.6);
+            --text-muted: rgba(255, 255, 255, 0.62);
             --accent: #ff2b55;
             --border: rgba(255, 255, 255, 0.14);
             --progress-track: rgba(255, 255, 255, 0.18);
@@ -19,7 +20,7 @@
 
         [data-theme="graphite"] {
             --bg-main: #111318;
-            --bg-panel: rgba(28, 32, 40, 0.95);
+            --bg-panel: rgba(28, 32, 40, 0.96);
             --bg-btn: rgba(255, 255, 255, 0.12);
             --bg-btn-hover: rgba(255, 255, 255, 0.22);
             --text-main: #f3f5f8;
@@ -31,7 +32,7 @@
 
         [data-theme="neon"] {
             --bg-main: #070312;
-            --bg-panel: rgba(20, 10, 42, 0.95);
+            --bg-panel: rgba(20, 10, 42, 0.96);
             --bg-btn: rgba(168, 85, 247, 0.22);
             --bg-btn-hover: rgba(168, 85, 247, 0.36);
             --text-main: #fdf4ff;
@@ -64,7 +65,6 @@
 
         .content { max-height: 100%; max-width: 100%; object-fit: contain; pointer-events: none; }
 
-        /* Иконка паузы по центру */
         #pause-indicator {
             position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.8);
             width: 72px; height: 72px; border-radius: 50%;
@@ -76,7 +76,6 @@
         #pause-indicator.visible { display: flex; opacity: 1; transform: translate(-50%, -50%) scale(1); }
         #pause-indicator svg { width: 32px; height: 32px; fill: #fff; }
 
-        /* Индикатор загрузки */
         .loader-overlay {
             position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
             display: flex; flex-direction: column; align-items: center;
@@ -101,24 +100,27 @@
             padding: 10px 16px; border-radius: 8px; border: 1px solid var(--border);
         }
 
-        /* Верхняя панель: название файла и кнопка настроек */
         .top-bar {
             position: fixed; top: 14px; left: 14px; right: 14px;
-            display: flex; justify-content: space-between; align-items: center;
+            display: flex; justify-content: space-between; align-items: center; gap: 8px;
             z-index: 60; pointer-events: none;
         }
+        .top-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+        .top-right { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
+
         .media-title {
             font-size: 12px; color: var(--text-muted); background: var(--bg-panel);
             padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border);
-            max-width: 72%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
             backdrop-filter: blur(8px);
         }
+
         .icon-btn {
             pointer-events: auto; cursor: pointer;
             background: var(--bg-btn); color: var(--text-main);
             border: 1px solid var(--border); border-radius: 50%;
-            width: 44px; height: 44px; display: flex; flex-direction: column;
-            justify-content: center; align-items: center;
+            width: 42px; height: 42px; display: flex; flex-direction: column;
+            justify-content: center; align-items: center; flex-shrink: 0;
             backdrop-filter: blur(10px); transition: transform 0.15s ease, background 0.2s ease;
         }
         .icon-btn:hover { background: var(--bg-btn-hover); }
@@ -126,25 +128,24 @@
         .icon-btn.liked { background: rgba(255, 43, 85, 0.22); border-color: var(--accent); color: var(--accent); }
         .btn-count { font-size: 11px; margin-top: 4px; font-variant-numeric: tabular-nums; color: var(--text-main); }
 
-        /* Правая панель действий */
         .action-rail {
             position: fixed; right: 14px; bottom: 54px;
-            display: flex; flex-direction: column; gap: 16px; align-items: center;
+            display: flex; flex-direction: column; gap: 14px; align-items: center;
             z-index: 60; pointer-events: none;
         }
         .action-item { display: flex; flex-direction: column; align-items: center; pointer-events: auto; }
 
-        /* Модальные окна (Комментарии и Настройки) */
         .sheet-backdrop {
-            position: fixed; inset: 0; background: rgba(0, 0, 0, 0.55);
+            position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6);
             display: none; justify-content: flex-end; flex-direction: column;
             z-index: 120; touch-action: auto;
         }
         .sheet-backdrop.open { display: flex; }
         .sheet {
             background: var(--bg-panel); border-top: 1px solid var(--border);
-            border-radius: 18px 18px 0 0; padding: 18px; max-height: 75dvh;
-            display: flex; flex-direction: column; gap: 14px; backdrop-filter: blur(16px);
+            border-radius: 18px 18px 0 0; padding: 18px; max-height: 82dvh;
+            display: flex; flex-direction: column; gap: 12px; backdrop-filter: blur(16px);
+            overflow-y: auto;
         }
         .sheet-header { display: flex; justify-content: space-between; align-items: center; }
         .sheet-title { font-size: 15px; font-weight: 600; margin: 0; }
@@ -153,31 +154,40 @@
             border-radius: 8px; padding: 6px 10px; cursor: pointer; font-size: 12px;
         }
 
-        .comments-list {
-            overflow-y: auto; display: flex; flex-direction: column; gap: 10px;
-            max-height: 40dvh; padding-right: 4px;
-        }
-        .comment-item {
-            background: var(--bg-btn); border: 1px solid var(--border);
-            border-radius: 10px; padding: 10px 12px; font-size: 13px;
-        }
-        .comment-meta { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
-        .comment-form { display: flex; gap: 8px; }
-        .comment-input {
-            flex: 1; background: var(--bg-btn); border: 1px solid var(--border);
+        .field, .comment-input {
+            width: 100%; background: var(--bg-btn); border: 1px solid var(--border);
             color: var(--text-main); border-radius: 10px; padding: 10px 12px;
             font-size: 13px; outline: none; user-select: text;
         }
+        .stack-form { display: flex; flex-direction: column; gap: 10px; }
+        .row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
+
         .primary-btn {
             background: var(--accent); color: #fff; border: none;
             border-radius: 10px; padding: 10px 14px; font-size: 13px;
             font-weight: 600; cursor: pointer;
         }
+        .secondary-btn {
+            background: var(--bg-btn); color: var(--text-main); border: 1px solid var(--border);
+            border-radius: 10px; padding: 10px 14px; font-size: 13px; cursor: pointer;
+        }
+
+        .comments-list, .search-results {
+            overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
+            max-height: 38dvh;
+        }
+        .comment-item, .search-item {
+            background: var(--bg-btn); border: 1px solid var(--border);
+            border-radius: 10px; padding: 10px 12px; font-size: 13px;
+        }
+        .search-item { cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+        .search-item:hover { background: var(--bg-btn-hover); }
+        .comment-meta { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
+        .comment-form { display: flex; gap: 8px; }
 
         .setting-row {
             display: flex; justify-content: space-between; align-items: center;
-            gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border);
-            font-size: 13px;
+            gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 13px;
         }
         .setting-row:last-child { border-bottom: none; }
         .pill-group { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -187,7 +197,6 @@
         }
         .pill-btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
 
-        /* Прогресс-бар с перемоткой */
         .tiktok-progress-container {
             position: fixed; bottom: 0; left: 0; width: 100%; height: 6px;
             background: var(--progress-track); z-index: 90; cursor: pointer;
@@ -199,15 +208,13 @@
             box-shadow: 0 0 10px var(--accent); pointer-events: none;
         }
 
-        /* Toast уведомление */
         #toast {
             position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
             background: var(--bg-panel); color: var(--text-main); border: 1px solid var(--border);
             padding: 8px 16px; border-radius: 999px; font-size: 12px;
-            display: none; z-index: 150; backdrop-filter: blur(10px);
+            display: none; z-index: 150; backdrop-filter: blur(10px); max-width: 90%; text-align: center;
         }
 
-        /* 18+ экран */
         #age-gate {
             position: fixed; inset: 0; background: #080808; z-index: 1000;
             display: flex; flex-direction: column; justify-content: center;
@@ -240,8 +247,15 @@
 
     <div id="app">
         <div class="top-bar">
-            <div id="media-title" class="media-title">Загрузка...</div>
-            <button class="icon-btn" title="Настройки" onclick="openSheet('settings-sheet')">⚙️</button>
+            <div class="top-left">
+                <div id="media-title" class="media-title">Загрузка...</div>
+            </div>
+            <div class="top-right">
+                <button class="icon-btn" title="Поиск" onclick="openSheet('search-sheet')">🔍</button>
+                <button class="icon-btn" title="Загрузить видео" onclick="openUploadSheet()">＋</button>
+                <button class="icon-btn" title="Аккаунт" onclick="openAuthSheet()">👤</button>
+                <button class="icon-btn" title="Настройки" onclick="openSheet('settings-sheet')">⚙️</button>
+            </div>
         </div>
 
         <div id="c1" class="container">
@@ -280,7 +294,55 @@
         </div>
     </div>
 
-    <!-- Модалка комментариев -->
+    <!-- Поиск -->
+    <div id="search-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'search-sheet')">
+        <div class="sheet">
+            <div class="sheet-header">
+                <h3 class="sheet-title">Поиск видео</h3>
+                <button class="close-btn" onclick="closeSheet('search-sheet')">✕</button>
+            </div>
+            <input id="search-input" class="field" type="text" placeholder="Название, тег или автор..." oninput="renderSearchResults()">
+            <div id="search-results" class="search-results"></div>
+        </div>
+    </div>
+
+    <!-- Загрузка видео -->
+    <div id="upload-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'upload-sheet')">
+        <div class="sheet">
+            <div class="sheet-header">
+                <h3 class="sheet-title">Загрузить видео (до 30 МБ)</h3>
+                <button class="close-btn" onclick="closeSheet('upload-sheet')">✕</button>
+            </div>
+            <form class="stack-form" onsubmit="uploadVideo(event)">
+                <input id="upload-file" class="field" type="file" accept="video/mp4,video/webm,video/quicktime" required>
+                <input id="upload-title" class="field" type="text" maxlength="80" placeholder="Название ролика" required>
+                <input id="upload-tags" class="field" type="text" maxlength="120" placeholder="Теги через пробел (например: мем игры нарезка)">
+                <button id="upload-submit" class="primary-btn" type="submit">Опубликовать</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- Аккаунт -->
+    <div id="auth-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'auth-sheet')">
+        <div class="sheet">
+            <div class="sheet-header">
+                <h3 class="sheet-title">Аккаунт</h3>
+                <button class="close-btn" onclick="closeSheet('auth-sheet')">✕</button>
+            </div>
+            <div id="auth-status" class="comment-item">Не выполнен вход</div>
+            <form id="auth-form" class="stack-form" onsubmit="signInUser(event)">
+                <input id="auth-email" class="field" type="email" placeholder="Email" required>
+                <input id="auth-password" class="field" type="password" minlength="6" placeholder="Пароль (мин. 6 символов)" required>
+                <div class="row-btns">
+                    <button class="primary-btn" type="submit">Войти</button>
+                    <button class="secondary-btn" type="button" onclick="signUpUser()">Регистрация</button>
+                    <button class="secondary-btn" type="button" onclick="signOutUser()">Выйти</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Комментарии -->
     <div id="comments-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'comments-sheet')">
         <div class="sheet">
             <div class="sheet-header">
@@ -295,14 +357,13 @@
         </div>
     </div>
 
-    <!-- Модалка настроек -->
+    <!-- Настройки -->
     <div id="settings-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'settings-sheet')">
         <div class="sheet">
             <div class="sheet-header">
                 <h3 class="sheet-title">Настройки плеера</h3>
                 <button class="close-btn" onclick="closeSheet('settings-sheet')">✕</button>
             </div>
-
             <div class="setting-row">
                 <span>Тема оформления</span>
                 <div class="pill-group" id="theme-group">
@@ -311,7 +372,6 @@
                     <button class="pill-btn" data-theme-val="neon" onclick="setTheme('neon')">Неон</button>
                 </div>
             </div>
-
             <div class="setting-row">
                 <span>Скорость видео</span>
                 <div class="pill-group" id="speed-group">
@@ -321,7 +381,6 @@
                     <button class="pill-btn" data-speed="2" onclick="setSpeed(2)">2x</button>
                 </div>
             </div>
-
             <div class="setting-row">
                 <span>Звук при переключении</span>
                 <div class="pill-group">
@@ -332,15 +391,22 @@
     </div>
 
     <script>
-        const USER = 'Tailznic', REPO = 'tailznic.github.io', FOLDER = 'media';
+        const SUPABASE_URL = 'https://wrcvxauvcjiqhaclekpx.supabase.co';
+        const SUPABASE_KEY = 'sb_publishable_HAN4e1i4a1Yq-_-o4fHlVg_NAXkLm-9';
+        const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+        const GH_USER = 'Tailznic', GH_REPO = 'tailznic.github.io', GH_FOLDER = 'media';
+        const MAX_UPLOAD_BYTES = 30 * 1024 * 1024; // 30 МБ для экономии 1 ГБ
 
         const prefs = Object.assign({
             theme: 'dark',
             speed: 1,
             unmutedStart: true
-        }, JSON.parse(localStorage.getItem('v2_prefs') || '{}'));
+        }, JSON.parse(localStorage.getItem('v3_prefs') || '{}'));
 
-        let allFiles = [], unviewedFiles = [], history = [], historyIdx = -1;
+        let currentUser = null;
+        let feedItems = []; // { id, title, tags, author, url, likes, likedByUser, comments, source }
+        let unviewedItems = [], history = [], historyIdx = -1;
         let startY = 0, currentY = 0, isDragging = false, isAnimating = false, movedDistance = 0;
         let currentIdx = 1;
         let isSeeking = false;
@@ -351,16 +417,14 @@
         const app = document.getElementById('app');
         const pauseIndicator = document.getElementById('pause-indicator');
 
-        function savePrefs() {
-            localStorage.setItem('v2_prefs', JSON.stringify(prefs));
-        }
+        function savePrefs() { localStorage.setItem('v3_prefs', JSON.stringify(prefs)); }
 
         function showToast(text) {
             const toast = document.getElementById('toast');
             toast.innerText = text;
             toast.style.display = 'block';
             clearTimeout(showToast._t);
-            showToast._t = setTimeout(() => { toast.style.display = 'none'; }, 1800);
+            showToast._t = setTimeout(() => { toast.style.display = 'none'; }, 2200);
         }
 
         function setTheme(theme) {
@@ -408,55 +472,166 @@
             init();
         }
 
+        // --- АККАУНТЫ (SUPABASE AUTH) ---
+        async function refreshAuthState() {
+            const { data } = await sb.auth.getUser();
+            currentUser = data?.user || null;
+            const statusEl = document.getElementById('auth-status');
+            statusEl.innerText = currentUser
+                ? `Вошёл как: ${currentUser.email}`
+                : 'Не выполнен вход (просмотр доступен, для загрузки/лайков/комментов лучше войти)';
+            refreshSocialUI();
+        }
+
+        function openAuthSheet() {
+            refreshAuthState();
+            openSheet('auth-sheet');
+        }
+
+        async function signInUser(e) {
+            e.preventDefault();
+            const email = document.getElementById('auth-email').value.trim();
+            const password = document.getElementById('auth-password').value;
+            const { error } = await sb.auth.signInWithPassword({ email, password });
+            if (error) return showToast(error.message);
+            showToast('Вход выполнен');
+            await refreshAuthState();
+            closeSheet('auth-sheet');
+        }
+
+        async function signUpUser() {
+            const email = document.getElementById('auth-email').value.trim();
+            const password = document.getElementById('auth-password').value;
+            if (!email || password.length < 6) return showToast('Введите email и пароль от 6 символов');
+            const { error } = await sb.auth.signUp({ email, password });
+            if (error) return showToast(error.message);
+            showToast('Аккаунт создан');
+            await refreshAuthState();
+        }
+
+        async function signOutUser() {
+            await sb.auth.signOut();
+            currentUser = null;
+            showToast('Вы вышли из аккаунта');
+            await refreshAuthState();
+        }
+
+        // --- ЗАГРУЗКА ВИДЕО ---
+        function openUploadSheet() {
+            if (!currentUser) {
+                showToast('Сначала войди в аккаунт');
+                openAuthSheet();
+                return;
+            }
+            openSheet('upload-sheet');
+        }
+
+        async function uploadVideo(e) {
+            e.preventDefault();
+            if (!currentUser) return showToast('Нужен вход в аккаунт');
+
+            const fileInput = document.getElementById('upload-file');
+            const titleInput = document.getElementById('upload-title');
+            const tagsInput = document.getElementById('upload-tags');
+            const btn = document.getElementById('upload-submit');
+
+            const file = fileInput.files[0];
+            if (!file) return;
+            if (file.size > MAX_UPLOAD_BYTES) {
+                return showToast('Файл больше 30 МБ — сожми видео перед загрузкой');
+            }
+
+            btn.disabled = true;
+            btn.innerText = 'Загрузка...';
+
+            try {
+                const ext = (file.name.split('.').pop() || 'mp4').toLowerCase();
+                const filePath = `${currentUser.id}/${Date.now()}.${ext}`;
+
+                const { error: upErr } = await sb.storage.from('videos').upload(filePath, file, {
+                    cacheControl: '3600',
+                    upsert: false
+                });
+                if (upErr) throw upErr;
+
+                const { data: pubData } = sb.storage.from('videos').getPublicUrl(filePath);
+                const authorName = currentUser.email.split('@')[0];
+
+                const { data: inserted, error: dbErr } = await sb.from('posts').insert({
+                    title: titleInput.value.trim(),
+                    tags: tagsInput.value.trim(),
+                    media_url: pubData.publicUrl,
+                    author_name: authorName,
+                    author_id: currentUser.id,
+                    likes_count: 0,
+                    liked_by: [],
+                    comments: []
+                }).select().single();
+
+                if (dbErr) throw dbErr;
+
+                const newItem = normalizeDbPost(inserted);
+                feedItems.unshift(newItem);
+                fileInput.value = '';
+                titleInput.value = '';
+                tagsInput.value = '';
+                closeSheet('upload-sheet');
+                jumpToItem(newItem);
+                showToast('Видео опубликовано');
+            } catch (err) {
+                showToast(err.message || 'Ошибка загрузки');
+            } finally {
+                btn.disabled = false;
+                btn.innerText = 'Опубликовать';
+            }
+        }
+
         // --- ЛАЙКИ И КОММЕНТАРИИ ---
-        function getCurrentUrl() {
-            return history[historyIdx] || '';
-        }
-
-        function getMediaKey(url) {
-            try { return decodeURIComponent(url.split('/').pop().split('?')[0]); }
-            catch { return url; }
-        }
-
-        function getSocialStore() {
-            return JSON.parse(localStorage.getItem('v2_social') || '{}');
-        }
-
-        function saveSocialStore(store) {
-            localStorage.setItem('v2_social', JSON.stringify(store));
-        }
-
-        function ensureMediaSocial(key) {
-            const store = getSocialStore();
-            if (!store[key]) store[key] = { likes: 0, liked: false, comments: [] };
-            return store[key];
+        function getCurrentItem() {
+            return history[historyIdx] || null;
         }
 
         function refreshSocialUI() {
-            const url = getCurrentUrl();
-            if (!url) return;
-            const key = getMediaKey(url);
-            document.getElementById('media-title').innerText = key;
+            const item = getCurrentItem();
+            if (!item) return;
 
-            const data = ensureMediaSocial(key);
-            const likeBtn = document.getElementById('like-btn');
-            likeBtn.classList.toggle('liked', data.liked);
-            document.getElementById('like-count').innerText = data.likes;
-            document.getElementById('comment-count').innerText = data.comments.length;
+            const authorText = item.author ? ` · @${item.author}` : '';
+            document.getElementById('media-title').innerText = `${item.title}${authorText}`;
+
+            const uid = currentUser ? currentUser.id : 'guest';
+            const isLiked = Array.isArray(item.likedByUser) && item.likedByUser.includes(uid);
+            document.getElementById('like-btn').classList.toggle('liked', isLiked);
+            document.getElementById('like-count').innerText = item.likes || 0;
+            document.getElementById('comment-count').innerText = (item.comments || []).length;
         }
 
-        function toggleLike() {
-            const url = getCurrentUrl();
-            if (!url) return;
-            const key = getMediaKey(url);
-            const store = getSocialStore();
-            const item = store[key] || { likes: 0, liked: false, comments: [] };
+        async function toggleLike() {
+            const item = getCurrentItem();
+            if (!item) return;
 
-            item.liked = !item.liked;
-            item.likes = Math.max(0, item.likes + (item.liked ? 1 : -1));
-            store[key] = item;
-            saveSocialStore(store);
-            refreshSocialUI();
+            if (item.source === 'db' && currentUser) {
+                const uid = currentUser.id;
+                const set = new Set(item.likedByUser || []);
+                if (set.has(uid)) set.delete(uid);
+                else set.add(uid);
+
+                item.likedByUser = Array.from(set);
+                item.likes = item.likedByUser.length;
+                refreshSocialUI();
+
+                const { error } = await sb.from('posts')
+                    .update({ likes_count: item.likes, liked_by: item.likedByUser })
+                    .eq('id', item.id);
+                if (error) showToast(error.message);
+            } else {
+                const uid = currentUser ? currentUser.id : 'guest';
+                const set = new Set(item.likedByUser || []);
+                if (set.has(uid)) set.delete(uid);
+                else set.add(uid);
+                item.likedByUser = Array.from(set);
+                item.likes = item.likedByUser.length;
+                refreshSocialUI();
+            }
         }
 
         function openComments() {
@@ -465,66 +640,99 @@
         }
 
         function renderComments() {
-            const url = getCurrentUrl();
-            if (!url) return;
-            const key = getMediaKey(url);
-            const data = ensureMediaSocial(key);
+            const item = getCurrentItem();
             const list = document.getElementById('comments-list');
-
-            if (!data.comments.length) {
+            if (!item || !item.comments || !item.comments.length) {
                 list.innerHTML = `<div class="comment-item"><div class="comment-meta">Пока пусто</div>Будь первым, кто оставит комментарий.</div>`;
                 return;
             }
-
-            list.innerHTML = data.comments.map(c => `
+            list.innerHTML = item.comments.map(c => `
                 <div class="comment-item">
-                    <div class="comment-meta">${escapeHtml(c.time)}</div>
+                    <div class="comment-meta">${escapeHtml(c.author || 'Гость')} · ${escapeHtml(c.time || '')}</div>
                     <div>${escapeHtml(c.text)}</div>
                 </div>
             `).join('');
         }
 
-        function submitComment(e) {
+        async function submitComment(e) {
             e.preventDefault();
+            const item = getCurrentItem();
+            if (!item) return;
             const input = document.getElementById('comment-input');
             const text = input.value.trim();
             if (!text) return;
 
-            const url = getCurrentUrl();
-            const key = getMediaKey(url);
-            const store = getSocialStore();
-            const item = store[key] || { likes: 0, liked: false, comments: [] };
-
-            const now = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-            item.comments.unshift({ text, time: now });
-            store[key] = item;
-            saveSocialStore(store);
-
+            const author = currentUser ? currentUser.email.split('@')[0] : 'Гость';
+            const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            item.comments = [{ author, text, time }, ...(item.comments || [])];
             input.value = '';
             renderComments();
             refreshSocialUI();
+
+            if (item.source === 'db' && currentUser) {
+                const { error } = await sb.from('posts')
+                    .update({ comments: item.comments })
+                    .eq('id', item.id);
+                if (error) showToast(error.message);
+            }
+        }
+
+        // --- ПОИСК ---
+        function renderSearchResults() {
+            const q = document.getElementById('search-input').value.trim().toLowerCase();
+            const box = document.getElementById('search-results');
+            const matches = feedItems.filter(it =>
+                it.title.toLowerCase().includes(q) ||
+                (it.tags || '').toLowerCase().includes(q) ||
+                (it.author || '').toLowerCase().includes(q)
+            ).slice(0, 30);
+
+            if (!matches.length) {
+                box.innerHTML = `<div class="comment-item">Ничего не найдено</div>`;
+                return;
+            }
+
+            box.innerHTML = matches.map(it => `
+                <div class="search-item" onclick="selectSearchItem('${it.id}')">
+                    <div>
+                        <div><strong>${escapeHtml(it.title)}</strong></div>
+                        <div class="comment-meta">${escapeHtml(it.author ? '@' + it.author : 'media')} ${it.tags ? '· ' + escapeHtml(it.tags) : ''}</div>
+                    </div>
+                    <span>▶</span>
+                </div>
+            `).join('');
+        }
+
+        function selectSearchItem(id) {
+            const found = feedItems.find(x => x.id === id);
+            if (!found) return;
+            closeSheet('search-sheet');
+            jumpToItem(found);
+        }
+
+        function jumpToItem(item) {
+            historyIdx++;
+            history.splice(historyIdx, 0, item);
+            switchImmediatelyToHistoryIndex(historyIdx);
         }
 
         function escapeHtml(str) {
-            return str.replace(/[&<>"']/g, m => ({
+            return String(str).replace(/[&<>"']/g, m => ({
                 '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
             }[m]));
         }
 
         // --- ПОДЕЛИТЬСЯ ---
         async function shareCurrent() {
-            const url = getCurrentUrl();
-            if (!url) return;
-            const fileName = encodeURIComponent(getMediaKey(url));
-            const shareUrl = `${location.origin}${location.pathname}?m=${fileName}`;
-
+            const item = getCurrentItem();
+            if (!item) return;
+            const shareUrl = `${location.origin}${location.pathname}?m=${encodeURIComponent(item.title)}`;
             if (navigator.share) {
                 try {
-                    await navigator.share({ title: decodeURIComponent(fileName), url: shareUrl });
+                    await navigator.share({ title: item.title, url: shareUrl });
                     return;
                 } catch (_) {}
             }
-
             try {
                 await navigator.clipboard.writeText(shareUrl);
                 showToast('Ссылка скопирована');
@@ -536,14 +744,11 @@
         // --- МОДАЛКИ ---
         function openSheet(id) {
             pauseActiveVideo(true);
+            if (id === 'search-sheet') renderSearchResults();
             document.getElementById(id).classList.add('open');
         }
-        function closeSheet(id) {
-            document.getElementById(id).classList.remove('open');
-        }
-        function closeOnBackdrop(e, id) {
-            if (e.target.id === id) closeSheet(id);
-        }
+        function closeSheet(id) { document.getElementById(id).classList.remove('open'); }
+        function closeOnBackdrop(e, id) { if (e.target.id === id) closeSheet(id); }
 
         // --- ПАУЗА И ПЕРЕМОТКА ---
         function getActiveVideo() {
@@ -556,33 +761,22 @@
                 pauseIndicator.classList.remove('visible');
                 return;
             }
-            if (v.paused) {
-                pauseIndicator.classList.add('visible');
-            } else {
-                pauseIndicator.classList.remove('visible');
-            }
+            if (v.paused) pauseIndicator.classList.add('visible');
+            else pauseIndicator.classList.remove('visible');
         }
 
         function attachVideoEvents(v) {
-            v.onpause = () => {
-                if (v === getActiveVideo()) syncPauseUI(v);
-            };
-            v.onplay = () => {
-                if (v === getActiveVideo()) syncPauseUI(v);
-            };
+            v.onpause = () => { if (v === getActiveVideo()) syncPauseUI(v); };
+            v.onplay = () => { if (v === getActiveVideo()) syncPauseUI(v); };
         }
 
         function togglePlayPause() {
             const v = getActiveVideo();
             if (!v) return;
-
             if (v.paused) {
                 const p = v.play();
                 if (p && typeof p.catch === 'function') {
-                    p.catch(() => {
-                        v.muted = true;
-                        v.play().catch(() => {});
-                    });
+                    p.catch(() => { v.muted = true; v.play().catch(() => {}); });
                 }
                 pauseIndicator.classList.remove('visible');
             } else {
@@ -615,13 +809,11 @@
             progressContainer.setPointerCapture(e.pointerId);
             seekByClientX(e.clientX);
         });
-
         progressContainer.addEventListener('pointermove', (e) => {
             if (!isSeeking) return;
             e.stopPropagation();
             seekByClientX(e.clientX);
         });
-
         progressContainer.addEventListener('pointerup', (e) => {
             if (!isSeeking) return;
             e.stopPropagation();
@@ -629,41 +821,77 @@
             seekByClientX(e.clientX);
         });
 
-        // --- ИНИЦИАЛИЗАЦИЯ И ЗАГРУЗКА ---
+        // --- ИНИЦИАЛИЗАЦИЯ И ЗАГРУЗКА ЛЕНТЫ ---
+        function normalizeDbPost(row) {
+            return {
+                id: row.id,
+                title: row.title,
+                tags: row.tags || '',
+                author: row.author_name || '',
+                url: row.media_url,
+                likes: row.likes_count || 0,
+                likedByUser: Array.isArray(row.liked_by) ? row.liked_by : [],
+                comments: Array.isArray(row.comments) ? row.comments : [],
+                source: 'db'
+            };
+        }
+
         async function init() {
+            await refreshAuthState();
+            const items = [];
+
             try {
-                const res = await fetch(`https://api.github.com/repos/${USER}/${REPO}/contents/${FOLDER}`);
-                const data = await res.json();
-                allFiles = data.filter(f => f.type === 'file').map(f => f.download_url);
+                const { data: dbRows } = await sb.from('posts').select('*').order('created_at', { ascending: false }).limit(100);
+                if (Array.isArray(dbRows)) items.push(...dbRows.map(normalizeDbPost));
+            } catch (_) {}
 
-                const seen = JSON.parse(localStorage.getItem('seen_media') || '[]');
-                unviewedFiles = allFiles.filter(url => !seen.includes(url));
-                if (unviewedFiles.length === 0) {
-                    unviewedFiles = [...allFiles];
-                    localStorage.removeItem('seen_media');
+            try {
+                const res = await fetch(`https://api.github.com/repos/${GH_USER}/${GH_REPO}/contents/${GH_FOLDER}`);
+                const ghData = await res.json();
+                if (Array.isArray(ghData)) {
+                    ghData.filter(f => f.type === 'file').forEach(f => {
+                        const name = decodeURIComponent(f.name);
+                        items.push({
+                            id: 'gh_' + name,
+                            title: name,
+                            tags: 'github media',
+                            author: GH_USER,
+                            url: f.download_url,
+                            likes: 0,
+                            likedByUser: [],
+                            comments: [],
+                            source: 'gh'
+                        });
+                    });
                 }
-                unviewedFiles.sort(() => Math.random() - 0.5);
+            } catch (_) {}
 
-                const paramM = new URLSearchParams(location.search).get('m');
-                if (paramM) {
-                    const matched = allFiles.find(u => getMediaKey(u) === paramM);
-                    if (matched) {
-                        unviewedFiles = [matched, ...unviewedFiles.filter(u => u !== matched)];
-                    }
-                }
+            feedItems = items;
+            if (!feedItems.length) return;
 
-                startFirstVideo();
-            } catch (e) {
-                console.error(e);
+            const seen = JSON.parse(localStorage.getItem('seen_media') || '[]');
+            unviewedItems = feedItems.filter(it => !seen.includes(it.url));
+            if (!unviewedItems.length) {
+                unviewedItems = [...feedItems];
+                localStorage.removeItem('seen_media');
             }
+            unviewedItems.sort(() => Math.random() - 0.5);
+
+            const paramM = new URLSearchParams(location.search).get('m');
+            if (paramM) {
+                const matched = feedItems.find(it => it.title === paramM);
+                if (matched) unviewedItems = [matched, ...unviewedItems.filter(x => x.id !== matched.id)];
+            }
+
+            startFirstVideo();
         }
 
         function startFirstVideo() {
             historyIdx = 0;
-            const url = unviewedFiles.shift() || allFiles[0];
-            history.push(url);
-            saveSeen(url);
-            prepareContainer(1, url);
+            const item = unviewedItems.shift() || feedItems[0];
+            history.push(item);
+            saveSeen(item.url);
+            prepareContainer(1, item.url);
 
             const v = document.getElementById('v1');
             v.playbackRate = prefs.speed;
@@ -672,7 +900,24 @@
             syncPauseUI(v);
             refreshSocialUI();
 
-            prepareContainer(2, unviewedFiles[0] || allFiles[1]);
+            const nextPeek = unviewedItems[0] || feedItems[1];
+            if (nextPeek) prepareContainer(2, nextPeek.url);
+        }
+
+        function switchImmediatelyToHistoryIndex(idx) {
+            const item = history[idx];
+            if (!item) return;
+            saveSeen(item.url);
+            prepareContainer(currentIdx, item.url);
+            const v = document.getElementById('v' + currentIdx);
+            if (v.style.display === 'block') {
+                v.playbackRate = prefs.speed;
+                v.muted = !prefs.unmutedStart;
+                v.play().catch(() => { v.muted = true; v.play(); });
+                v.ontimeupdate = () => updateProgressBar(v);
+                syncPauseUI(v);
+            }
+            refreshSocialUI();
         }
 
         function saveSeen(url) {
@@ -685,8 +930,7 @@
 
         function updateProgressBar(v) {
             if (!isSeeking && v.duration) {
-                const pos = (v.currentTime / v.duration) * 100;
-                fill.style.width = pos + '%';
+                fill.style.width = ((v.currentTime / v.duration) * 100) + '%';
             }
         }
 
@@ -728,7 +972,6 @@
                         if (percent > 90) l.style.opacity = '0';
                     }
                 };
-
                 v.onwaiting = () => { l.style.opacity = '1'; };
                 v.onplaying = () => { l.style.opacity = '0'; };
 
@@ -770,7 +1013,6 @@
             currentY = getClientY(e);
             const diff = currentY - startY;
             movedDistance = Math.max(movedDistance, Math.abs(diff));
-
             if (movedDistance > 6) {
                 if (e.cancelable) e.preventDefault();
                 document.getElementById('c' + currentIdx).style.transform = `translateY(${diff}px)`;
@@ -780,7 +1022,6 @@
         function handleEnd(e) {
             if (!isDragging) return;
             isDragging = false;
-
             const endY = getClientY(e);
             const diff = (typeof endY === 'number' ? endY : currentY) - startY;
             const c = document.getElementById('c' + currentIdx);
@@ -792,11 +1033,9 @@
                 return;
             }
 
-            if (diff < -80) {
-                changeVideo(1);
-            } else if (diff > 80 && historyIdx > 0) {
-                changeVideo(-1);
-            } else {
+            if (diff < -80) changeVideo(1);
+            else if (diff > 80 && historyIdx > 0) changeVideo(-1);
+            else {
                 c.style.transition = 'transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.1)';
                 c.style.transform = 'translateY(0)';
             }
@@ -842,7 +1081,7 @@
         });
 
         function changeVideo(dir) {
-            if (isAnimating) return;
+            if (isAnimating || !feedItems.length) return;
             isAnimating = true;
             pauseIndicator.classList.remove('visible');
 
@@ -858,15 +1097,15 @@
             if (dir > 0) {
                 historyIdx++;
                 if (!history[historyIdx]) {
-                    const nextUrl = unviewedFiles.shift() || allFiles[Math.floor(Math.random() * allFiles.length)];
-                    history.push(nextUrl);
-                    saveSeen(nextUrl);
+                    const nextItem = unviewedItems.shift() || feedItems[Math.floor(Math.random() * feedItems.length)];
+                    history.push(nextItem);
+                    saveSeen(nextItem.url);
                 }
             } else {
                 historyIdx--;
             }
 
-            prepareContainer(nextIdx, history[historyIdx]);
+            prepareContainer(nextIdx, history[historyIdx].url);
 
             nextCont.style.transition = 'none';
             nextCont.style.transform = dir > 0 ? 'translateY(100%)' : 'translateY(-100%)';
@@ -903,9 +1142,9 @@
                     isAnimating = false;
 
                     const preIndex = dir > 0 ? historyIdx + 1 : historyIdx - 1;
-                    let preUrl = history[preIndex] || unviewedFiles[0] || allFiles[0];
-                    if (dir < 0 && preIndex < 0) preUrl = null;
-                    if (preUrl) prepareContainer(oldIdx === 1 ? 1 : 2, preUrl);
+                    let preItem = history[preIndex] || unviewedItems[0] || feedItems[0];
+                    if (dir < 0 && preIndex < 0) preItem = null;
+                    if (preItem) prepareContainer(oldIdx === 1 ? 1 : 2, preItem.url);
                 }, 340);
             });
         }
