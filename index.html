@@ -1,14 +1,14 @@
-<!DOCTYPE html>
+    <!DOCTYPE html>
 <html lang="ru" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>media player v3 by tailznic</title>
+    <title>media player v4 by tailznic</title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
         :root, [data-theme="dark"] {
             --bg-main: #000000;
-            --bg-panel: rgba(20, 20, 24, 0.94);
+            --bg-panel: rgba(20, 20, 24, 0.95);
             --bg-btn: rgba(255, 255, 255, 0.12);
             --bg-btn-hover: rgba(255, 255, 255, 0.22);
             --text-main: #ffffff;
@@ -108,12 +108,20 @@
         .top-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
         .top-right { display: flex; align-items: center; gap: 8px; pointer-events: auto; }
 
-        .media-title {
-            font-size: 12px; color: var(--text-muted); background: var(--bg-panel);
-            padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border);
-            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        .media-chip {
+            pointer-events: auto; cursor: pointer;
+            display: flex; align-items: center; gap: 8px;
+            font-size: 12px; color: var(--text-main); background: var(--bg-panel);
+            padding: 5px 12px 5px 6px; border-radius: 999px; border: 1px solid var(--border);
+            max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
             backdrop-filter: blur(8px);
         }
+        .mini-avatar {
+            width: 26px; height: 26px; border-radius: 50%; object-fit: cover;
+            background: var(--bg-btn); border: 1px solid var(--border); flex-shrink: 0;
+        }
+        .media-chip-text { overflow: hidden; text-overflow: ellipsis; }
+        .media-chip-sub { color: var(--text-muted); font-size: 11px; }
 
         .icon-btn {
             pointer-events: auto; cursor: pointer;
@@ -143,7 +151,7 @@
         .sheet-backdrop.open { display: flex; }
         .sheet {
             background: var(--bg-panel); border-top: 1px solid var(--border);
-            border-radius: 18px 18px 0 0; padding: 18px; max-height: 82dvh;
+            border-radius: 18px 18px 0 0; padding: 18px; max-height: 84dvh;
             display: flex; flex-direction: column; gap: 12px; backdrop-filter: blur(16px);
             overflow-y: auto;
         }
@@ -159,6 +167,7 @@
             color: var(--text-main); border-radius: 10px; padding: 10px 12px;
             font-size: 13px; outline: none; user-select: text;
         }
+        .label-hint { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
         .stack-form { display: flex; flex-direction: column; gap: 10px; }
         .row-btns { display: flex; gap: 8px; flex-wrap: wrap; }
 
@@ -184,6 +193,16 @@
         .search-item:hover { background: var(--bg-btn-hover); }
         .comment-meta { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
         .comment-form { display: flex; gap: 8px; }
+
+        .profile-card {
+            display: flex; align-items: center; gap: 12px;
+            background: var(--bg-btn); border: 1px solid var(--border);
+            border-radius: 12px; padding: 12px;
+        }
+        .profile-avatar-lg {
+            width: 56px; height: 56px; border-radius: 50%; object-fit: cover;
+            background: var(--bg-panel); border: 1px solid var(--border); flex-shrink: 0;
+        }
 
         .setting-row {
             display: flex; justify-content: space-between; align-items: center;
@@ -248,12 +267,16 @@
     <div id="app">
         <div class="top-bar">
             <div class="top-left">
-                <div id="media-title" class="media-title">Загрузка...</div>
+                <button id="media-chip" class="media-chip" title="Открыть профиль автора" onclick="openCurrentAuthorProfile()">
+                    <img id="chip-avatar" class="mini-avatar" src="" alt="" style="display:none">
+                    <span id="media-title" class="media-chip-text">Загрузка...</span>
+                    <span id="media-author" class="media-chip-sub"></span>
+                </button>
             </div>
             <div class="top-right">
                 <button class="icon-btn" title="Поиск" onclick="openSheet('search-sheet')">🔍</button>
-                <button class="icon-btn" title="Загрузить видео" onclick="openUploadSheet()">＋</button>
-                <button class="icon-btn" title="Аккаунт" onclick="openAuthSheet()">👤</button>
+                <button class="icon-btn" title="Загрузить видео (до 10 МБ)" onclick="openUploadSheet()">＋</button>
+                <button class="icon-btn" title="Аккаунт и профиль" onclick="openAuthSheet()">👤</button>
                 <button class="icon-btn" title="Настройки" onclick="openSheet('settings-sheet')">⚙️</button>
             </div>
         </div>
@@ -294,6 +317,25 @@
         </div>
     </div>
 
+    <!-- Профиль пользователя -->
+    <div id="profile-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'profile-sheet')">
+        <div class="sheet">
+            <div class="sheet-header">
+                <h3 class="sheet-title">Профиль</h3>
+                <button class="close-btn" onclick="closeSheet('profile-sheet')">✕</button>
+            </div>
+            <div class="profile-card">
+                <img id="profile-sheet-avatar" class="profile-avatar-lg" src="" alt="" style="display:none">
+                <div>
+                    <div id="profile-sheet-name" style="font-size:16px;font-weight:700;">@user</div>
+                    <div id="profile-sheet-stats" class="comment-meta">Видео: 0</div>
+                </div>
+            </div>
+            <div class="label-hint">Видео пользователя (нажми, чтобы открыть):</div>
+            <div id="profile-videos-list" class="search-results"></div>
+        </div>
+    </div>
+
     <!-- Поиск -->
     <div id="search-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'search-sheet')">
         <div class="sheet">
@@ -301,16 +343,16 @@
                 <h3 class="sheet-title">Поиск видео</h3>
                 <button class="close-btn" onclick="closeSheet('search-sheet')">✕</button>
             </div>
-            <input id="search-input" class="field" type="text" placeholder="Название, тег или автор..." oninput="renderSearchResults()">
+            <input id="search-input" class="field" type="text" placeholder="Название, тег или ник автора..." oninput="renderSearchResults()">
             <div id="search-results" class="search-results"></div>
         </div>
     </div>
 
-    <!-- Загрузка видео -->
+    <!-- Загрузка видео (до 10 МБ) -->
     <div id="upload-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'upload-sheet')">
         <div class="sheet">
             <div class="sheet-header">
-                <h3 class="sheet-title">Загрузить видео (до 30 МБ)</h3>
+                <h3 class="sheet-title">Загрузить видео (макс. 10 МБ)</h3>
                 <button class="close-btn" onclick="closeSheet('upload-sheet')">✕</button>
             </div>
             <form class="stack-form" onsubmit="uploadVideo(event)">
@@ -322,14 +364,15 @@
         </div>
     </div>
 
-    <!-- Аккаунт -->
+    <!-- Аккаунт, ник и аватарка -->
     <div id="auth-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'auth-sheet')">
         <div class="sheet">
             <div class="sheet-header">
-                <h3 class="sheet-title">Аккаунт</h3>
+                <h3 class="sheet-title">Аккаунт и профиль</h3>
                 <button class="close-btn" onclick="closeSheet('auth-sheet')">✕</button>
             </div>
             <div id="auth-status" class="comment-item">Не выполнен вход</div>
+
             <form id="auth-form" class="stack-form" onsubmit="signInUser(event)">
                 <input id="auth-email" class="field" type="email" placeholder="Email" required>
                 <input id="auth-password" class="field" type="password" minlength="6" placeholder="Пароль (мин. 6 символов)" required>
@@ -339,6 +382,18 @@
                     <button class="secondary-btn" type="button" onclick="signOutUser()">Выйти</button>
                 </div>
             </form>
+
+            <div id="profile-edit-box" style="display:none; border-top:1px solid var(--border); padding-top:12px;">
+                <div class="label-hint">Настройка ника и аватарки (аватарка до 500 КБ)</div>
+                <form class="stack-form" onsubmit="saveProfileSettings(event)">
+                    <input id="profile-username-input" class="field" type="text" maxlength="24" placeholder="Твой ник (например: tailznic)" required>
+                    <input id="profile-avatar-file" class="field" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
+                    <div class="row-btns">
+                        <button id="save-profile-btn" class="primary-btn" type="submit">Сохранить профиль</button>
+                        <button class="secondary-btn" type="button" onclick="openMyProfile()">Мой профиль</button>
+                    </div>
+                </form>
+            </div>
         </div>
     </div>
 
@@ -396,16 +451,19 @@
         const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
         const GH_USER = 'Tailznic', GH_REPO = 'tailznic.github.io', GH_FOLDER = 'media';
-        const MAX_UPLOAD_BYTES = 30 * 1024 * 1024; // 30 МБ для экономии 1 ГБ
+        const MAX_VIDEO_BYTES = 10 * 1024 * 1024; // 10 МБ
+        const MAX_AVATAR_BYTES = 500 * 1024;    // 500 КБ
 
         const prefs = Object.assign({
             theme: 'dark',
             speed: 1,
             unmutedStart: true
-        }, JSON.parse(localStorage.getItem('v3_prefs') || '{}'));
+        }, JSON.parse(localStorage.getItem('v4_prefs') || '{}'));
 
         let currentUser = null;
-        let feedItems = []; // { id, title, tags, author, url, likes, likedByUser, comments, source }
+        let currentProfile = null;
+        let profilesMap = {}; // user_id -> { id, username, avatar_url }
+        let feedItems = [];
         let unviewedItems = [], history = [], historyIdx = -1;
         let startY = 0, currentY = 0, isDragging = false, isAnimating = false, movedDistance = 0;
         let currentIdx = 1;
@@ -417,14 +475,14 @@
         const app = document.getElementById('app');
         const pauseIndicator = document.getElementById('pause-indicator');
 
-        function savePrefs() { localStorage.setItem('v3_prefs', JSON.stringify(prefs)); }
+        function savePrefs() { localStorage.setItem('v4_prefs', JSON.stringify(prefs)); }
 
         function showToast(text) {
             const toast = document.getElementById('toast');
             toast.innerText = text;
             toast.style.display = 'block';
             clearTimeout(showToast._t);
-            showToast._t = setTimeout(() => { toast.style.display = 'none'; }, 2200);
+            showToast._t = setTimeout(() => { toast.style.display = 'none'; }, 2400);
         }
 
         function setTheme(theme) {
@@ -472,14 +530,58 @@
             init();
         }
 
-        // --- АККАУНТЫ (SUPABASE AUTH) ---
+        // --- ПРОФИЛИ И АККАУНТ ---
+        async function loadProfilesMap() {
+            try {
+                const { data } = await sb.from('profiles').select('id, username, avatar_url');
+                profilesMap = {};
+                if (Array.isArray(data)) {
+                    data.forEach(p => { profilesMap[p.id] = p; });
+                }
+            } catch (_) {}
+        }
+
+        function getAuthorDisplay(item) {
+            if (item && item.authorId && profilesMap[item.authorId]) {
+                return profilesMap[item.authorId].username || item.author || 'user';
+            }
+            return item?.author || GH_USER;
+        }
+
+        function getAuthorAvatar(item) {
+            if (item && item.authorId && profilesMap[item.authorId]) {
+                return profilesMap[item.authorId].avatar_url || '';
+            }
+            return '';
+        }
+
+        function getMyDisplayName() {
+            if (currentProfile?.username) return currentProfile.username;
+            if (currentUser?.email) return currentUser.email.split('@')[0];
+            return 'Гость';
+        }
+
         async function refreshAuthState() {
             const { data } = await sb.auth.getUser();
             currentUser = data?.user || null;
+            currentProfile = null;
+
             const statusEl = document.getElementById('auth-status');
-            statusEl.innerText = currentUser
-                ? `Вошёл как: ${currentUser.email}`
-                : 'Не выполнен вход (просмотр доступен, для загрузки/лайков/комментов лучше войти)';
+            const editBox = document.getElementById('profile-edit-box');
+
+            if (currentUser) {
+                currentProfile = profilesMap[currentUser.id] || {
+                    id: currentUser.id,
+                    username: currentUser.email.split('@')[0],
+                    avatar_url: ''
+                };
+                statusEl.innerText = `Вошёл как @${currentProfile.username} (${currentUser.email})`;
+                editBox.style.display = 'block';
+                document.getElementById('profile-username-input').value = currentProfile.username || '';
+            } else {
+                statusEl.innerText = 'Не выполнен вход';
+                editBox.style.display = 'none';
+            }
             refreshSocialUI();
         }
 
@@ -495,6 +597,7 @@
             const { error } = await sb.auth.signInWithPassword({ email, password });
             if (error) return showToast(error.message);
             showToast('Вход выполнен');
+            await loadProfilesMap();
             await refreshAuthState();
             closeSheet('auth-sheet');
         }
@@ -503,20 +606,142 @@
             const email = document.getElementById('auth-email').value.trim();
             const password = document.getElementById('auth-password').value;
             if (!email || password.length < 6) return showToast('Введите email и пароль от 6 символов');
-            const { error } = await sb.auth.signUp({ email, password });
+            const { data, error } = await sb.auth.signUp({ email, password });
             if (error) return showToast(error.message);
+
+            if (data?.user) {
+                const defaultNick = email.split('@')[0].slice(0, 24);
+                await sb.from('profiles').upsert({
+                    id: data.user.id,
+                    username: defaultNick,
+                    avatar_url: '',
+                    updated_at: new Date().toISOString()
+                });
+            }
             showToast('Аккаунт создан');
+            await loadProfilesMap();
             await refreshAuthState();
         }
 
         async function signOutUser() {
             await sb.auth.signOut();
             currentUser = null;
+            currentProfile = null;
             showToast('Вы вышли из аккаунта');
             await refreshAuthState();
         }
 
-        // --- ЗАГРУЗКА ВИДЕО ---
+        async function saveProfileSettings(e) {
+            e.preventDefault();
+            if (!currentUser) return showToast('Сначала войди в аккаунт');
+
+            const nickInput = document.getElementById('profile-username-input');
+            const avatarInput = document.getElementById('profile-avatar-file');
+            const btn = document.getElementById('save-profile-btn');
+
+            const cleanNick = nickInput.value.trim().replace(/^@+/, '');
+            if (!cleanNick) return showToast('Ник не может быть пустым');
+
+            let avatarUrl = currentProfile?.avatar_url || '';
+            const file = avatarInput.files[0];
+
+            if (file) {
+                if (file.size > MAX_AVATAR_BYTES) {
+                    return showToast('Аватарка больше 500 КБ — выбери файл поменьше');
+                }
+            }
+
+            btn.disabled = true;
+            btn.innerText = 'Сохранение...';
+
+            try {
+                if (file) {
+                    const ext = (file.name.split('.').pop() || 'png').toLowerCase();
+                    const path = `${currentUser.id}/avatar.${ext}`;
+                    const { error: upErr } = await sb.storage.from('avatars').upload(path, file, {
+                        cacheControl: '60',
+                        upsert: true
+                    });
+                    if (upErr) throw upErr;
+
+                    const { data: pub } = sb.storage.from('avatars').getPublicUrl(path);
+                    avatarUrl = `${pub.publicUrl}?t=${Date.now()}`;
+                }
+
+                const payload = {
+                    id: currentUser.id,
+                    username: cleanNick,
+                    avatar_url: avatarUrl,
+                    updated_at: new Date().toISOString()
+                };
+
+                const { error: dbErr } = await sb.from('profiles').upsert(payload);
+                if (dbErr) throw dbErr;
+
+                profilesMap[currentUser.id] = payload;
+                currentProfile = payload;
+                feedItems.forEach(it => {
+                    if (it.authorId === currentUser.id) it.author = cleanNick;
+                });
+
+                avatarInput.value = '';
+                await refreshAuthState();
+                showToast('Профиль сохранён');
+            } catch (err) {
+                showToast(err.message || 'Ошибка сохранения профиля');
+            } finally {
+                btn.disabled = false;
+                btn.innerText = 'Сохранить профиль';
+            }
+        }
+
+        function openProfileByUserId(userId, fallbackName = 'user') {
+            const prof = profilesMap[userId] || { id: userId, username: fallbackName, avatar_url: '' };
+            const userPosts = feedItems.filter(it => (it.authorId && it.authorId === userId) || (!it.authorId && it.author === prof.username));
+
+            document.getElementById('profile-sheet-name').innerText = `@${prof.username}`;
+            document.getElementById('profile-sheet-stats').innerText = `Видео: ${userPosts.length}`;
+
+            const avImg = document.getElementById('profile-sheet-avatar');
+            if (prof.avatar_url) {
+                avImg.src = prof.avatar_url;
+                avImg.style.display = 'block';
+            } else {
+                avImg.removeAttribute('src');
+                avImg.style.display = 'none';
+            }
+
+            const listEl = document.getElementById('profile-videos-list');
+            if (!userPosts.length) {
+                listEl.innerHTML = `<div class="comment-item">У этого пользователя пока нет видео</div>`;
+            } else {
+                listEl.innerHTML = userPosts.map(it => `
+                    <div class="search-item" onclick="closeSheet('profile-sheet'); jumpToItemById('${it.id}')">
+                        <div>
+                            <div><strong>${escapeHtml(it.title)}</strong></div>
+                            <div class="comment-meta">${escapeHtml(it.tags || '')}</div>
+                        </div>
+                        <span>▶</span>
+                    </div>
+                `).join('');
+            }
+
+            openSheet('profile-sheet');
+        }
+
+        function openCurrentAuthorProfile() {
+            const item = getCurrentItem();
+            if (!item) return;
+            openProfileByUserId(item.authorId || '', getAuthorDisplay(item));
+        }
+
+        function openMyProfile() {
+            if (!currentUser) return showToast('Сначала войди в аккаунт');
+            closeSheet('auth-sheet');
+            openProfileByUserId(currentUser.id, getMyDisplayName());
+        }
+
+        // --- ЗАГРУЗКА ВИДЕО (ДО 10 МБ) ---
         function openUploadSheet() {
             if (!currentUser) {
                 showToast('Сначала войди в аккаунт');
@@ -537,8 +762,8 @@
 
             const file = fileInput.files[0];
             if (!file) return;
-            if (file.size > MAX_UPLOAD_BYTES) {
-                return showToast('Файл больше 30 МБ — сожми видео перед загрузкой');
+            if (file.size > MAX_VIDEO_BYTES) {
+                return showToast('Лимит 10 МБ: сожми видео перед загрузкой');
             }
 
             btn.disabled = true;
@@ -555,7 +780,7 @@
                 if (upErr) throw upErr;
 
                 const { data: pubData } = sb.storage.from('videos').getPublicUrl(filePath);
-                const authorName = currentUser.email.split('@')[0];
+                const authorName = getMyDisplayName();
 
                 const { data: inserted, error: dbErr } = await sb.from('posts').insert({
                     title: titleInput.value.trim(),
@@ -595,8 +820,20 @@
             const item = getCurrentItem();
             if (!item) return;
 
-            const authorText = item.author ? ` · @${item.author}` : '';
-            document.getElementById('media-title').innerText = `${item.title}${authorText}`;
+            const nick = getAuthorDisplay(item);
+            const avatarUrl = getAuthorAvatar(item);
+            const chipAv = document.getElementById('chip-avatar');
+
+            document.getElementById('media-title').innerText = item.title;
+            document.getElementById('media-author').innerText = `@${nick}`;
+
+            if (avatarUrl) {
+                chipAv.src = avatarUrl;
+                chipAv.style.display = 'block';
+            } else {
+                chipAv.removeAttribute('src');
+                chipAv.style.display = 'none';
+            }
 
             const uid = currentUser ? currentUser.id : 'guest';
             const isLiked = Array.isArray(item.likedByUser) && item.likedByUser.includes(uid);
@@ -609,28 +846,20 @@
             const item = getCurrentItem();
             if (!item) return;
 
+            const uid = currentUser ? currentUser.id : 'guest';
+            const set = new Set(item.likedByUser || []);
+            if (set.has(uid)) set.delete(uid);
+            else set.add(uid);
+
+            item.likedByUser = Array.from(set);
+            item.likes = item.likedByUser.length;
+            refreshSocialUI();
+
             if (item.source === 'db' && currentUser) {
-                const uid = currentUser.id;
-                const set = new Set(item.likedByUser || []);
-                if (set.has(uid)) set.delete(uid);
-                else set.add(uid);
-
-                item.likedByUser = Array.from(set);
-                item.likes = item.likedByUser.length;
-                refreshSocialUI();
-
                 const { error } = await sb.from('posts')
                     .update({ likes_count: item.likes, liked_by: item.likedByUser })
                     .eq('id', item.id);
                 if (error) showToast(error.message);
-            } else {
-                const uid = currentUser ? currentUser.id : 'guest';
-                const set = new Set(item.likedByUser || []);
-                if (set.has(uid)) set.delete(uid);
-                else set.add(uid);
-                item.likedByUser = Array.from(set);
-                item.likes = item.likedByUser.length;
-                refreshSocialUI();
             }
         }
 
@@ -648,7 +877,7 @@
             }
             list.innerHTML = item.comments.map(c => `
                 <div class="comment-item">
-                    <div class="comment-meta">${escapeHtml(c.author || 'Гость')} · ${escapeHtml(c.time || '')}</div>
+                    <div class="comment-meta">@${escapeHtml(c.author || 'Гость')} · ${escapeHtml(c.time || '')}</div>
                     <div>${escapeHtml(c.text)}</div>
                 </div>
             `).join('');
@@ -662,7 +891,7 @@
             const text = input.value.trim();
             if (!text) return;
 
-            const author = currentUser ? currentUser.email.split('@')[0] : 'Гость';
+            const author = getMyDisplayName();
             const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
             item.comments = [{ author, text, time }, ...(item.comments || [])];
             input.value = '';
@@ -681,11 +910,12 @@
         function renderSearchResults() {
             const q = document.getElementById('search-input').value.trim().toLowerCase();
             const box = document.getElementById('search-results');
-            const matches = feedItems.filter(it =>
-                it.title.toLowerCase().includes(q) ||
-                (it.tags || '').toLowerCase().includes(q) ||
-                (it.author || '').toLowerCase().includes(q)
-            ).slice(0, 30);
+            const matches = feedItems.filter(it => {
+                const nick = getAuthorDisplay(it).toLowerCase();
+                return it.title.toLowerCase().includes(q) ||
+                    (it.tags || '').toLowerCase().includes(q) ||
+                    nick.includes(q);
+            }).slice(0, 30);
 
             if (!matches.length) {
                 box.innerHTML = `<div class="comment-item">Ничего не найдено</div>`;
@@ -696,7 +926,7 @@
                 <div class="search-item" onclick="selectSearchItem('${it.id}')">
                     <div>
                         <div><strong>${escapeHtml(it.title)}</strong></div>
-                        <div class="comment-meta">${escapeHtml(it.author ? '@' + it.author : 'media')} ${it.tags ? '· ' + escapeHtml(it.tags) : ''}</div>
+                        <div class="comment-meta">@${escapeHtml(getAuthorDisplay(it))} ${it.tags ? '· ' + escapeHtml(it.tags) : ''}</div>
                     </div>
                     <span>▶</span>
                 </div>
@@ -704,10 +934,13 @@
         }
 
         function selectSearchItem(id) {
-            const found = feedItems.find(x => x.id === id);
-            if (!found) return;
             closeSheet('search-sheet');
-            jumpToItem(found);
+            jumpToItemById(id);
+        }
+
+        function jumpToItemById(id) {
+            const found = feedItems.find(x => String(x.id) === String(id));
+            if (found) jumpToItem(found);
         }
 
         function jumpToItem(item) {
@@ -828,6 +1061,7 @@
                 title: row.title,
                 tags: row.tags || '',
                 author: row.author_name || '',
+                authorId: row.author_id || '',
                 url: row.media_url,
                 likes: row.likes_count || 0,
                 likedByUser: Array.isArray(row.liked_by) ? row.liked_by : [],
@@ -837,6 +1071,7 @@
         }
 
         async function init() {
+            await loadProfilesMap();
             await refreshAuthState();
             const items = [];
 
@@ -856,6 +1091,7 @@
                             title: name,
                             tags: 'github media',
                             author: GH_USER,
+                            authorId: '',
                             url: f.download_url,
                             likes: 0,
                             likedByUser: [],
