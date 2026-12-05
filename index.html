@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>media player v6 by tailznic</title>
+    <title>media player v7 by tailznic</title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
         :root, [data-theme="dark"] {
@@ -66,12 +66,12 @@
         .content { max-height: 100%; max-width: 100%; object-fit: contain; pointer-events: none; }
 
         #pause-indicator {
-            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.8);
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0.85);
             width: 72px; height: 72px; border-radius: 50%;
-            background: rgba(0, 0, 0, 0.55); border: 1px solid var(--border);
+            background: rgba(0, 0, 0, 0.65); border: 1px solid var(--border);
             display: none; justify-content: center; align-items: center;
             z-index: 40; pointer-events: none; opacity: 0;
-            transition: opacity 0.18s ease, transform 0.18s ease;
+            transition: opacity 0.16s ease, transform 0.16s ease;
         }
         #pause-indicator.visible { display: flex; opacity: 1; transform: translate(-50%, -50%) scale(1); }
         #pause-indicator svg { width: 32px; height: 32px; fill: #fff; }
@@ -479,14 +479,14 @@
         const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
         const GH_USER = 'Tailznic', GH_REPO = 'tailznic.github.io', GH_FOLDER = 'media';
-        const MAX_VIDEO_BYTES = 10 * 1024 * 1024; // 10 МБ
-        const MAX_AVATAR_BYTES = 500 * 1024;    // 500 КБ
+        const MAX_VIDEO_BYTES = 10 * 1024 * 1024;
+        const MAX_AVATAR_BYTES = 500 * 1024;
 
         const prefs = Object.assign({
             theme: 'dark',
             speed: 1,
             unmutedStart: true
-        }, JSON.parse(localStorage.getItem('v6_prefs') || '{}'));
+        }, JSON.parse(localStorage.getItem('v7_prefs') || '{}'));
 
         let currentUser = null;
         let currentProfile = null;
@@ -497,6 +497,7 @@
         let currentIdx = 1;
         let isSeeking = false;
         let isUploadingVideo = false;
+        let manualPaused = false;
 
         const fill = document.getElementById('progress-fill');
         const progressContainer = document.getElementById('progress-container');
@@ -504,7 +505,6 @@
         const app = document.getElementById('app');
         const pauseIndicator = document.getElementById('pause-indicator');
 
-        // Только показываем размер файла при выборе — никакой загрузки до сабмита формы
         document.getElementById('upload-file').addEventListener('change', (e) => {
             const file = e.target.files && e.target.files[0];
             const infoEl = document.getElementById('upload-file-info');
@@ -518,7 +518,7 @@
                 : `Выбрано: ${file.name} (${mb} МБ) — нажми «Опубликовать» для загрузки`;
         });
 
-        function savePrefs() { localStorage.setItem('v6_prefs', JSON.stringify(prefs)); }
+        function savePrefs() { localStorage.setItem('v7_prefs', JSON.stringify(prefs)); }
 
         function showToast(text) {
             const toast = document.getElementById('toast');
@@ -700,15 +700,15 @@
             try {
                 if (file) {
                     const ext = (file.name.split('.').pop() || 'png').toLowerCase();
-                    const path = `${currentUser.id}/avatar.${ext}`;
+                    const path = `${currentUser.id}/avatar_${Date.now()}.${ext}`;
                     const { error: upErr } = await sb.storage.from('avatars').upload(path, file, {
                         cacheControl: '60',
-                        upsert: true
+                        upsert: false
                     });
                     if (upErr) throw upErr;
 
                     const { data: pub } = sb.storage.from('avatars').getPublicUrl(path);
-                    avatarUrl = `${pub.publicUrl}?t=${Date.now()}`;
+                    avatarUrl = pub.publicUrl;
                 }
 
                 const payload = {
@@ -870,7 +870,7 @@
             }
         }
 
-        // --- ЛАЙКИ И КОММЕНТАРИИ В ОТДЕЛЬНЫХ ТАБЛИЦАХ ---
+        // --- ЛАЙКИ И КОММЕНТАРИИ ---
         async function hydrateLikesAndComments(items) {
             const dbItems = items.filter(it => it.source === 'db' && it.id);
             if (!dbItems.length) return;
@@ -1140,14 +1140,14 @@
 
         // --- МОДАЛКИ ---
         function openSheet(id) {
-            pauseActiveVideo(true);
+            setPausedState(true);
             if (id === 'search-sheet') renderSearchResults();
             document.getElementById(id).classList.add('open');
         }
         function closeSheet(id) { document.getElementById(id).classList.remove('open'); }
         function closeOnBackdrop(e, id) { if (e.target.id === id) closeSheet(id); }
 
-        // --- ПАУЗА И ПЕРЕМОТКА ---
+        // --- НАДЁЖНАЯ ПАУЗА И ПЕРЕМОТКА (БЕЗ РЕАКЦИИ НА УДЕРЖАНИЕ/ОТПУСКАНИЕ) ---
         function getActiveVideo() {
             const v = document.getElementById('v' + currentIdx);
             return (v && v.style.display !== 'none') ? v : null;
@@ -1158,37 +1158,29 @@
                 pauseIndicator.classList.remove('visible');
                 return;
             }
-            if (v.paused) pauseIndicator.classList.add('visible');
+            if (manualPaused) pauseIndicator.classList.add('visible');
             else pauseIndicator.classList.remove('visible');
         }
 
-        function attachVideoEvents(v) {
-            v.onpause = () => { if (v === getActiveVideo()) syncPauseUI(v); };
-            v.onplay = () => { if (v === getActiveVideo()) syncPauseUI(v); };
+        function setPausedState(shouldPause) {
+            manualPaused = Boolean(shouldPause);
+            const v = getActiveVideo();
+            if (v) {
+                if (manualPaused) {
+                    v.pause();
+                } else {
+                    v.playbackRate = prefs.speed;
+                    const p = v.play();
+                    if (p && typeof p.catch === 'function') {
+                        p.catch(() => { v.muted = true; v.play().catch(() => {}); });
+                    }
+                }
+            }
+            syncPauseUI(v);
         }
 
         function togglePlayPause() {
-            const v = getActiveVideo();
-            if (!v) return;
-            if (v.paused) {
-                const p = v.play();
-                if (p && typeof p.catch === 'function') {
-                    p.catch(() => { v.muted = true; v.play().catch(() => {}); });
-                }
-                pauseIndicator.classList.remove('visible');
-            } else {
-                v.pause();
-                pauseIndicator.classList.add('visible');
-            }
-        }
-
-        function pauseActiveVideo(forcePause = false) {
-            const v = getActiveVideo();
-            if (!v) return;
-            if (forcePause && !v.paused) {
-                v.pause();
-                syncPauseUI(v);
-            }
+            setPausedState(!manualPaused);
         }
 
         function seekByClientX(clientX) {
@@ -1289,6 +1281,7 @@
         }
 
         function startFirstVideo() {
+            manualPaused = false;
             historyIdx = 0;
             const item = unviewedItems.shift() || feedItems[0];
             history.push(item);
@@ -1307,6 +1300,7 @@
         }
 
         function switchImmediatelyToHistoryIndex(idx) {
+            manualPaused = false;
             const item = history[idx];
             if (!item) return;
             saveSeen(item.url);
@@ -1317,8 +1311,8 @@
                 v.muted = !prefs.unmutedStart;
                 v.play().catch(() => { v.muted = true; v.play(); });
                 v.ontimeupdate = () => updateProgressBar(v);
-                syncPauseUI(v);
             }
+            syncPauseUI(v);
             refreshSocialUI();
         }
 
@@ -1364,7 +1358,6 @@
             if (url.match(/\.(mp4|webm|mov|m4v)$/i)) {
                 v.style.display = 'block';
                 v.playbackRate = prefs.speed;
-                attachVideoEvents(v);
 
                 v.onprogress = () => {
                     if (v.duration && v.buffered.length > 0) {
@@ -1375,7 +1368,10 @@
                     }
                 };
                 v.onwaiting = () => { l.style.opacity = '1'; };
-                v.onplaying = () => { l.style.opacity = '0'; };
+                v.onplaying = () => {
+                    l.style.opacity = '0';
+                    if (num === currentIdx && manualPaused) v.pause();
+                };
 
                 if (num === currentIdx) {
                     fill.style.width = '0%';
@@ -1394,7 +1390,7 @@
             setTimeout(() => { errTag.style.display = 'none'; changeVideo(1); }, 1800);
         }
 
-        // --- СВАЙПЫ И ТАПЫ ---
+        // --- СВАЙПЫ И КОРОТКИЙ ТАП ПО ЭКРАНУ ---
         function getClientY(e) {
             if (e.touches && e.touches.length) return e.touches[0].clientY;
             if (e.changedTouches && e.changedTouches.length) return e.changedTouches[0].clientY;
@@ -1428,7 +1424,7 @@
             const diff = (typeof endY === 'number' ? endY : currentY) - startY;
             const c = document.getElementById('c' + currentIdx);
 
-            if (movedDistance < 14) {
+            if (movedDistance < 10) {
                 c.style.transition = 'transform 0.15s ease-out';
                 c.style.transform = 'translateY(0)';
                 togglePlayPause();
@@ -1485,6 +1481,7 @@
         function changeVideo(dir) {
             if (isAnimating || !feedItems.length) return;
             isAnimating = true;
+            manualPaused = false;
             pauseIndicator.classList.remove('visible');
 
             const oldIdx = currentIdx;
@@ -1525,11 +1522,10 @@
                     nextV.muted = !prefs.unmutedStart;
                     nextV.play().catch(() => { nextV.muted = true; nextV.play(); });
                     nextV.ontimeupdate = () => updateProgressBar(nextV);
-                    syncPauseUI(nextV);
                 } else {
                     fill.style.width = '100%';
-                    pauseIndicator.classList.remove('visible');
                 }
+                syncPauseUI(nextV);
 
                 refreshSocialUI();
 
