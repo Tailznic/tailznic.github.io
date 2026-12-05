@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>media player v8 by tailznic</title>
+    <title>media player v9 by tailznic</title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
         :root, [data-theme="dark"] {
@@ -184,12 +184,50 @@
 
         .comments-list, .search-results {
             overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
-            max-height: 38dvh;
+            max-height: 46dvh;
         }
         .comment-item, .search-item {
             background: var(--bg-btn); border: 1px solid var(--border);
             border-radius: 10px; padding: 10px 12px; font-size: 13px;
         }
+        .comment-item.reply-item {
+            margin-left: 18px;
+            border-left: 2px solid var(--accent);
+            background: rgba(255, 255, 255, 0.06);
+        }
+        .comment-top {
+            display: flex; align-items: center; justify-content: space-between; gap: 8px;
+            margin-bottom: 5px;
+        }
+        .comment-author-btn {
+            display: inline-flex; align-items: center; gap: 8px;
+            background: transparent; border: none; padding: 0; margin: 0;
+            color: var(--text-main); font-size: 12px; font-weight: 600; cursor: pointer;
+        }
+        .comment-avatar {
+            width: 24px; height: 24px; border-radius: 50%; object-fit: cover;
+            background: var(--bg-panel); border: 1px solid var(--border); flex-shrink: 0;
+        }
+        .comment-time { font-size: 11px; color: var(--text-muted); }
+        .comment-body { line-height: 1.4; word-break: break-word; }
+        .reply-badge { color: var(--accent); font-size: 11px; font-weight: 600; margin-right: 4px; }
+        .comment-actions {
+            display: flex; gap: 10px; margin-top: 7px; font-size: 11px;
+        }
+        .comment-link-btn {
+            background: transparent; border: none; padding: 0;
+            color: var(--text-muted); font-size: 11px; cursor: pointer;
+        }
+        .comment-link-btn:hover { color: var(--text-main); }
+        .comment-link-btn.danger:hover { color: var(--accent); }
+
+        .reply-banner {
+            display: none; align-items: center; justify-content: space-between; gap: 8px;
+            background: var(--bg-btn); border: 1px solid var(--border);
+            border-radius: 8px; padding: 6px 10px; font-size: 12px; color: var(--text-muted);
+        }
+        .reply-banner.active { display: flex; }
+
         .search-item { cursor: pointer; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
         .search-item:hover { background: var(--bg-btn-hover); }
         .comment-meta { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
@@ -375,7 +413,7 @@
         </div>
     </div>
 
-    <!-- Загрузка видео (до 10 МБ, отправка только по кнопке) -->
+    <!-- Загрузка видео -->
     <div id="upload-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'upload-sheet')">
         <div class="sheet">
             <div class="sheet-header">
@@ -433,6 +471,10 @@
                 <button class="close-btn" onclick="closeSheet('comments-sheet')">✕</button>
             </div>
             <div id="comments-list" class="comments-list"></div>
+            <div id="reply-banner" class="reply-banner">
+                <span id="reply-banner-text">Ответ пользователю...</span>
+                <button type="button" class="close-btn" onclick="cancelReply()">✕</button>
+            </div>
             <form class="comment-form" onsubmit="submitComment(event)">
                 <input id="comment-input" class="comment-input" type="text" maxlength="240" placeholder="Написать комментарий..." required>
                 <button class="primary-btn" type="submit">Отправить</button>
@@ -486,7 +528,7 @@
             theme: 'dark',
             speed: 1,
             unmutedStart: true
-        }, JSON.parse(localStorage.getItem('v8_prefs') || '{}'));
+        }, JSON.parse(localStorage.getItem('v9_prefs') || '{}'));
 
         let currentUser = null;
         let currentProfile = null;
@@ -498,6 +540,7 @@
         let isSeeking = false;
         let isUploadingVideo = false;
         let manualPaused = false;
+        let replyTarget = null; // { parentId, replyToAuthor }
 
         const fill = document.getElementById('progress-fill');
         const progressContainer = document.getElementById('progress-container');
@@ -518,7 +561,7 @@
                 : `Выбрано: ${file.name} (${mb} МБ) — нажми «Опубликовать» для загрузки`;
         });
 
-        function savePrefs() { localStorage.setItem('v8_prefs', JSON.stringify(prefs)); }
+        function savePrefs() { localStorage.setItem('v9_prefs', JSON.stringify(prefs)); }
 
         function showToast(text) {
             const toast = document.getElementById('toast');
@@ -584,6 +627,16 @@
             } catch (_) {}
         }
 
+        function getUserNickById(userId, fallback = 'user') {
+            if (userId && profilesMap[userId]?.username) return profilesMap[userId].username;
+            return fallback;
+        }
+
+        function getUserAvatarById(userId) {
+            if (userId && profilesMap[userId]?.avatar_url) return profilesMap[userId].avatar_url;
+            return '';
+        }
+
         function getAuthorDisplay(item) {
             if (item && item.authorId && profilesMap[item.authorId]) {
                 return profilesMap[item.authorId].username || item.author || 'user';
@@ -626,6 +679,9 @@
                 editBox.style.display = 'none';
             }
             refreshSocialUI();
+            if (document.getElementById('comments-sheet').classList.contains('open')) {
+                renderComments();
+            }
         }
 
         function openAuthSheet() {
@@ -743,11 +799,10 @@
         }
 
         function openProfileByUserId(userId, fallbackName = 'user') {
+            if (!userId) return showToast('Профиль недоступен');
+            closeSheet('comments-sheet');
             const prof = profilesMap[userId] || { id: userId, username: fallbackName, avatar_url: '' };
-            const userPosts = feedItems.filter(it =>
-                (it.authorId && userId && it.authorId === userId) ||
-                (!it.authorId && !userId && getAuthorDisplay(it) === prof.username)
-            );
+            const userPosts = feedItems.filter(it => it.authorId && it.authorId === userId);
 
             document.getElementById('profile-sheet-name').innerText = `@${prof.username}`;
             document.getElementById('profile-sheet-stats').innerText = `${userPosts.length} видео`;
@@ -798,7 +853,7 @@
             openProfileByUserId(currentUser.id, getMyDisplayName());
         }
 
-        // --- ЗАГРУЗКА ВИДЕО (ДО 10 МБ, СТРОГО ПО ОТПРАВКЕ ФОРМЫ) ---
+        // --- ЗАГРУЗКА ВИДЕО ---
         function openUploadSheet() {
             if (!currentUser) {
                 showToast('Сначала войди в аккаунт');
@@ -870,7 +925,7 @@
             }
         }
 
-        // --- ЛАЙКИ И КОММЕНТАРИИ ДЛЯ ЛЮБОГО ВИДЕО (DB И GITHUB) ---
+        // --- ЛАЙКИ И КОММЕНТАРИИ (ОТВЕТЫ, УДАЛЕНИЕ, АВАТАРКИ, ПЕРЕХОД В ПРОФИЛЬ) ---
         async function hydrateLikesAndComments(items) {
             if (!items || !items.length) return;
 
@@ -901,9 +956,9 @@
             try {
                 const { data: commentRows } = await sb
                     .from('post_comments')
-                    .select('id, target_id, user_id, author_name, text, created_at')
+                    .select('id, target_id, user_id, author_name, text, created_at, parent_id, reply_to_author')
                     .in('target_id', targets)
-                    .order('created_at', { ascending: false });
+                    .order('created_at', { ascending: true });
 
                 if (Array.isArray(commentRows)) {
                     commentRows.forEach(row => {
@@ -914,9 +969,12 @@
                             : '';
                         target.comments.push({
                             id: row.id,
+                            userId: row.user_id || '',
                             author: row.author_name || 'user',
                             text: row.text,
-                            time: timeStr
+                            time: timeStr,
+                            parentId: row.parent_id || null,
+                            replyToAuthor: row.reply_to_author || ''
                         });
                     });
                 }
@@ -998,8 +1056,77 @@
         }
 
         function openComments() {
+            cancelReply();
             renderComments();
             openSheet('comments-sheet');
+        }
+
+        function startReplyToComment(commentId, authorName) {
+            if (!currentUser) {
+                showToast('Войди в аккаунт, чтобы отвечать');
+                openAuthSheet();
+                return;
+            }
+            replyTarget = {
+                parentId: commentId || null,
+                replyToAuthor: authorName || 'user'
+            };
+            const banner = document.getElementById('reply-banner');
+            const bannerText = document.getElementById('reply-banner-text');
+            bannerText.innerText = `Ответ @${replyTarget.replyToAuthor}`;
+            banner.classList.add('active');
+            document.getElementById('comment-input').focus();
+        }
+
+        function cancelReply() {
+            replyTarget = null;
+            const banner = document.getElementById('reply-banner');
+            if (banner) banner.classList.remove('active');
+        }
+
+        function buildOrderedComments(comments) {
+            const roots = [];
+            const repliesByRoot = new Map();
+            const byId = new Map();
+
+            (comments || []).forEach(c => {
+                if (c.id) byId.set(c.id, c);
+            });
+
+            function findRootId(c) {
+                let cur = c;
+                const visited = new Set();
+                while (cur && cur.parentId && byId.has(cur.parentId) && !visited.has(cur.parentId)) {
+                    visited.add(cur.id);
+                    cur = byId.get(cur.parentId);
+                }
+                return cur && cur.id && cur.id !== c.id ? cur.id : null;
+            }
+
+            (comments || []).forEach(c => {
+                const rootId = c.parentId ? findRootId(c) : null;
+                if (!rootId) {
+                    roots.push({ comment: c, isReply: false });
+                } else {
+                    if (!repliesByRoot.has(rootId)) repliesByRoot.set(rootId, []);
+                    repliesByRoot.get(rootId).push({ comment: c, isReply: true });
+                }
+            });
+
+            const ordered = [];
+            roots.forEach(entry => {
+                ordered.push(entry);
+                const children = repliesByRoot.get(entry.comment.id) || [];
+                children.forEach(ch => ordered.push(ch));
+            });
+
+            // На случай если родитель был удалён, но остался parentId
+            (comments || []).forEach(c => {
+                const alreadyAdded = ordered.some(x => x.comment === c);
+                if (!alreadyAdded) ordered.push({ comment: c, isReply: true });
+            });
+
+            return ordered;
         }
 
         function renderComments() {
@@ -1009,12 +1136,50 @@
                 list.innerHTML = `<div class="comment-item"><div class="comment-meta">Пока пусто</div>Будь первым, кто оставит комментарий.</div>`;
                 return;
             }
-            list.innerHTML = item.comments.map(c => `
-                <div class="comment-item">
-                    <div class="comment-meta">@${escapeHtml(c.author || 'Гость')} · ${escapeHtml(c.time || '')}</div>
-                    <div>${escapeHtml(c.text)}</div>
-                </div>
-            `).join('');
+
+            const ordered = buildOrderedComments(item.comments);
+            list.innerHTML = ordered.map(({ comment: c, isReply }) => {
+                const nick = getUserNickById(c.userId, c.author || 'user');
+                const avatarUrl = getUserAvatarById(c.userId);
+                const avHtml = avatarUrl
+                    ? `<img class="comment-avatar" src="${escapeHtml(avatarUrl)}" alt="">`
+                    : `<span class="comment-avatar" style="display:inline-flex;align-items:center;justify-content:center;font-size:11px;">👤</span>`;
+
+                const canOpenProfile = Boolean(c.userId);
+                const profileClick = canOpenProfile
+                    ? `onclick="openProfileByUserId('${escapeHtml(c.userId)}', '${escapeHtml(nick)}')"`
+                    : '';
+
+                const replyPrefix = c.replyToAuthor
+                    ? `<span class="reply-badge">→ @${escapeHtml(c.replyToAuthor)}</span>`
+                    : '';
+
+                const isOwn = Boolean(currentUser && c.userId && c.userId === currentUser.id);
+                const deleteBtn = (isOwn && c.id)
+                    ? `<button type="button" class="comment-link-btn danger" onclick="deleteComment('${escapeHtml(c.id)}')">Удалить</button>`
+                    : '';
+
+                const replyBtn = c.id
+                    ? `<button type="button" class="comment-link-btn" onclick="startReplyToComment('${escapeHtml(c.id)}', '${escapeHtml(nick)}')">Ответить</button>`
+                    : '';
+
+                return `
+                    <div class="comment-item ${isReply ? 'reply-item' : ''}">
+                        <div class="comment-top">
+                            <button type="button" class="comment-author-btn" ${profileClick}>
+                                ${avHtml}
+                                <span>@${escapeHtml(nick)}</span>
+                            </button>
+                            <span class="comment-time">${escapeHtml(c.time || '')}</span>
+                        </div>
+                        <div class="comment-body">${replyPrefix}${escapeHtml(c.text)}</div>
+                        <div class="comment-actions">
+                            ${replyBtn}
+                            ${deleteBtn}
+                        </div>
+                    </div>
+                `;
+            }).join('');
         }
 
         async function submitComment(e) {
@@ -1034,13 +1199,17 @@
 
             const author = getMyDisplayName();
             const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            const parentId = replyTarget ? replyTarget.parentId : null;
+            const replyToAuthor = replyTarget ? replyTarget.replyToAuthor : '';
 
             const { data: inserted, error } = await sb.from('post_comments').insert({
                 target_id: item.targetId,
                 user_id: currentUser.id,
                 author_name: author,
-                text: text
-            }).select('id, author_name, text, created_at').single();
+                text: text,
+                parent_id: parentId,
+                reply_to_author: replyToAuthor
+            }).select('id, user_id, author_name, text, created_at, parent_id, reply_to_author').single();
 
             if (error) return showToast(error.message);
 
@@ -1048,16 +1217,40 @@
                 ? new Date(inserted.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
                 : time;
 
-            item.comments = [{
+            item.comments = [...(item.comments || []), {
                 id: inserted?.id,
+                userId: inserted?.user_id || currentUser.id,
                 author: inserted?.author_name || author,
                 text: inserted?.text || text,
-                time: createdTime
-            }, ...(item.comments || [])];
+                time: createdTime,
+                parentId: inserted?.parent_id || parentId,
+                replyToAuthor: inserted?.reply_to_author || replyToAuthor
+            }];
 
             input.value = '';
+            cancelReply();
             renderComments();
             refreshSocialUI();
+        }
+
+        async function deleteComment(commentId) {
+            const item = getCurrentItem();
+            if (!item || !currentUser || !commentId) return;
+
+            const { error } = await sb.from('post_comments')
+                .delete()
+                .eq('id', commentId)
+                .eq('user_id', currentUser.id);
+
+            if (error) return showToast(error.message);
+
+            item.comments = (item.comments || []).filter(c => c.id !== commentId && c.parentId !== commentId);
+            if (replyTarget && replyTarget.parentId === commentId) {
+                cancelReply();
+            }
+            renderComments();
+            refreshSocialUI();
+            showToast('Комментарий удалён');
         }
 
         // --- ПОИСК ---
