@@ -334,7 +334,6 @@
     <script>
         const USER = 'Tailznic', REPO = 'tailznic.github.io', FOLDER = 'media';
 
-        // Настройки по умолчанию + сохранение в localStorage
         const prefs = Object.assign({
             theme: 'dark',
             speed: 1,
@@ -409,7 +408,7 @@
             init();
         }
 
-        // --- ЛАЙКИ И КОММЕНТАРИИ (локально через localStorage; можно заменить на Firebase/Supabase) ---
+        // --- ЛАЙКИ И КОММЕНТАРИИ ---
         function getCurrentUrl() {
             return history[historyIdx] || '';
         }
@@ -552,11 +551,39 @@
             return (v && v.style.display !== 'none') ? v : null;
         }
 
+        function syncPauseUI(v) {
+            if (!v || v.style.display === 'none') {
+                pauseIndicator.classList.remove('visible');
+                return;
+            }
+            if (v.paused) {
+                pauseIndicator.classList.add('visible');
+            } else {
+                pauseIndicator.classList.remove('visible');
+            }
+        }
+
+        function attachVideoEvents(v) {
+            v.onpause = () => {
+                if (v === getActiveVideo()) syncPauseUI(v);
+            };
+            v.onplay = () => {
+                if (v === getActiveVideo()) syncPauseUI(v);
+            };
+        }
+
         function togglePlayPause() {
             const v = getActiveVideo();
             if (!v) return;
+
             if (v.paused) {
-                v.play().catch(() => {});
+                const p = v.play();
+                if (p && typeof p.catch === 'function') {
+                    p.catch(() => {
+                        v.muted = true;
+                        v.play().catch(() => {});
+                    });
+                }
                 pauseIndicator.classList.remove('visible');
             } else {
                 v.pause();
@@ -569,7 +596,7 @@
             if (!v) return;
             if (forcePause && !v.paused) {
                 v.pause();
-                pauseIndicator.classList.add('visible');
+                syncPauseUI(v);
             }
         }
 
@@ -617,7 +644,6 @@
                 }
                 unviewedFiles.sort(() => Math.random() - 0.5);
 
-                // Поддержка прямой ссылки ?m=имя_файла
                 const paramM = new URLSearchParams(location.search).get('m');
                 if (paramM) {
                     const matched = allFiles.find(u => getMediaKey(u) === paramM);
@@ -643,7 +669,7 @@
             v.playbackRate = prefs.speed;
             v.muted = !prefs.unmutedStart;
             v.play().catch(() => { v.muted = true; v.play(); });
-            pauseIndicator.classList.remove('visible');
+            syncPauseUI(v);
             refreshSocialUI();
 
             prepareContainer(2, unviewedFiles[0] || allFiles[1]);
@@ -679,6 +705,8 @@
             v.onprogress = null;
             v.onwaiting = null;
             v.onplaying = null;
+            v.onpause = null;
+            v.onplay = null;
             v.onerror = () => { if (num === currentIdx) triggerError(); };
 
             if (v.src !== url) {
@@ -690,6 +718,7 @@
             if (url.match(/\.(mp4|webm|mov|m4v)$/i)) {
                 v.style.display = 'block';
                 v.playbackRate = prefs.speed;
+                attachVideoEvents(v);
 
                 v.onprogress = () => {
                     if (v.duration && v.buffered.length > 0) {
@@ -720,8 +749,12 @@
             setTimeout(() => { errTag.style.display = 'none'; changeVideo(1); }, 1800);
         }
 
-        // --- СВАЙПЫ И УПРАВЛЕНИЕ ---
-        function getClientY(e) { return e.changedTouches ? e.changedTouches[0].clientY : e.clientY; }
+        // --- СВАЙПЫ И ТАПЫ ---
+        function getClientY(e) {
+            if (e.touches && e.touches.length) return e.touches[0].clientY;
+            if (e.changedTouches && e.changedTouches.length) return e.changedTouches[0].clientY;
+            return e.clientY;
+        }
 
         function handleStart(e) {
             if (isAnimating || isSeeking || e.target.closest('.sheet-backdrop') || e.target.closest('button')) return;
@@ -734,30 +767,36 @@
 
         function handleMove(e) {
             if (!isDragging) return;
-            if (e.cancelable) e.preventDefault();
             currentY = getClientY(e);
             const diff = currentY - startY;
             movedDistance = Math.max(movedDistance, Math.abs(diff));
-            document.getElementById('c' + currentIdx).style.transform = `translateY(${diff}px)`;
+
+            if (movedDistance > 6) {
+                if (e.cancelable) e.preventDefault();
+                document.getElementById('c' + currentIdx).style.transform = `translateY(${diff}px)`;
+            }
         }
 
         function handleEnd(e) {
             if (!isDragging) return;
             isDragging = false;
-            const diff = getClientY(e) - startY;
 
-            // Короткий клик/тап без свайпа -> пауза/воспроизведение
-            if (movedDistance < 8) {
-                const c = document.getElementById('c' + currentIdx);
+            const endY = getClientY(e);
+            const diff = (typeof endY === 'number' ? endY : currentY) - startY;
+            const c = document.getElementById('c' + currentIdx);
+
+            if (movedDistance < 14) {
+                c.style.transition = 'transform 0.15s ease-out';
                 c.style.transform = 'translateY(0)';
                 togglePlayPause();
                 return;
             }
 
-            if (diff < -80) changeVideo(1);
-            else if (diff > 80 && historyIdx > 0) changeVideo(-1);
-            else {
-                const c = document.getElementById('c' + currentIdx);
+            if (diff < -80) {
+                changeVideo(1);
+            } else if (diff > 80 && historyIdx > 0) {
+                changeVideo(-1);
+            } else {
                 c.style.transition = 'transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.1)';
                 c.style.transform = 'translateY(0)';
             }
@@ -829,7 +868,6 @@
 
             prepareContainer(nextIdx, history[historyIdx]);
 
-            // Ставим следующий контейнер на старт с нужной стороны без анимации
             nextCont.style.transition = 'none';
             nextCont.style.transform = dir > 0 ? 'translateY(100%)' : 'translateY(-100%)';
 
@@ -846,8 +884,10 @@
                     nextV.muted = !prefs.unmutedStart;
                     nextV.play().catch(() => { nextV.muted = true; nextV.play(); });
                     nextV.ontimeupdate = () => updateProgressBar(nextV);
+                    syncPauseUI(nextV);
                 } else {
                     fill.style.width = '100%';
+                    pauseIndicator.classList.remove('visible');
                 }
 
                 refreshSocialUI();
