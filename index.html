@@ -1,9 +1,9 @@
-    <!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="ru" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>media player v4 by tailznic</title>
+    <title>media player v6 by tailznic</title>
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <style>
         :root, [data-theme="dark"] {
@@ -144,14 +144,14 @@
         .action-item { display: flex; flex-direction: column; align-items: center; pointer-events: auto; }
 
         .sheet-backdrop {
-            position: fixed; inset: 0; background: rgba(0, 0, 0, 0.6);
+            position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65);
             display: none; justify-content: flex-end; flex-direction: column;
             z-index: 120; touch-action: auto;
         }
         .sheet-backdrop.open { display: flex; }
         .sheet {
             background: var(--bg-panel); border-top: 1px solid var(--border);
-            border-radius: 18px 18px 0 0; padding: 18px; max-height: 84dvh;
+            border-radius: 18px 18px 0 0; padding: 18px; max-height: 86dvh;
             display: flex; flex-direction: column; gap: 12px; backdrop-filter: blur(16px);
             overflow-y: auto;
         }
@@ -176,6 +176,7 @@
             border-radius: 10px; padding: 10px 14px; font-size: 13px;
             font-weight: 600; cursor: pointer;
         }
+        .primary-btn:disabled { opacity: 0.5; cursor: not-allowed; }
         .secondary-btn {
             background: var(--bg-btn); color: var(--text-main); border: 1px solid var(--border);
             border-radius: 10px; padding: 10px 14px; font-size: 13px; cursor: pointer;
@@ -194,14 +195,43 @@
         .comment-meta { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; }
         .comment-form { display: flex; gap: 8px; }
 
-        .profile-card {
-            display: flex; align-items: center; gap: 12px;
+        .profile-header-card {
+            display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px;
             background: var(--bg-btn); border: 1px solid var(--border);
-            border-radius: 12px; padding: 12px;
+            border-radius: 14px; padding: 14px;
         }
         .profile-avatar-lg {
-            width: 56px; height: 56px; border-radius: 50%; object-fit: cover;
-            background: var(--bg-panel); border: 1px solid var(--border); flex-shrink: 0;
+            width: 72px; height: 72px; border-radius: 50%; object-fit: cover;
+            background: var(--bg-panel); border: 2px solid var(--accent);
+        }
+        .profile-nick { font-size: 17px; font-weight: 700; }
+        .profile-stats { font-size: 12px; color: var(--text-muted); }
+
+        .tiktok-grid {
+            display: grid; grid-template-columns: repeat(3, 1fr);
+            gap: 6px; overflow-y: auto; max-height: 48dvh; padding-bottom: 4px;
+        }
+        .tiktok-tile {
+            position: relative; aspect-ratio: 9 / 14; border-radius: 8px;
+            overflow: hidden; background: #0b0b0e; border: 1px solid var(--border);
+            cursor: pointer; display: flex; align-items: center; justify-content: center;
+        }
+        .tiktok-tile video, .tiktok-tile img {
+            width: 100%; height: 100%; object-fit: cover; pointer-events: none;
+        }
+        .tiktok-tile-overlay {
+            position: absolute; inset: 0;
+            background: linear-gradient(to top, rgba(0,0,0,0.82) 0%, rgba(0,0,0,0) 55%);
+            display: flex; flex-direction: column; justify-content: flex-end;
+            padding: 6px; gap: 2px; pointer-events: none;
+        }
+        .tiktok-tile-title {
+            font-size: 10px; line-height: 1.25; color: #fff;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .tiktok-tile-likes {
+            font-size: 10px; color: rgba(255,255,255,0.88);
+            font-variant-numeric: tabular-nums;
         }
 
         .setting-row {
@@ -317,22 +347,19 @@
         </div>
     </div>
 
-    <!-- Профиль пользователя -->
+    <!-- Профиль как в TikTok -->
     <div id="profile-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'profile-sheet')">
         <div class="sheet">
             <div class="sheet-header">
                 <h3 class="sheet-title">Профиль</h3>
                 <button class="close-btn" onclick="closeSheet('profile-sheet')">✕</button>
             </div>
-            <div class="profile-card">
+            <div class="profile-header-card">
                 <img id="profile-sheet-avatar" class="profile-avatar-lg" src="" alt="" style="display:none">
-                <div>
-                    <div id="profile-sheet-name" style="font-size:16px;font-weight:700;">@user</div>
-                    <div id="profile-sheet-stats" class="comment-meta">Видео: 0</div>
-                </div>
+                <div id="profile-sheet-name" class="profile-nick">@user</div>
+                <div id="profile-sheet-stats" class="profile-stats">0 видео</div>
             </div>
-            <div class="label-hint">Видео пользователя (нажми, чтобы открыть):</div>
-            <div id="profile-videos-list" class="search-results"></div>
+            <div id="profile-videos-grid" class="tiktok-grid"></div>
         </div>
     </div>
 
@@ -348,15 +375,16 @@
         </div>
     </div>
 
-    <!-- Загрузка видео (до 10 МБ) -->
+    <!-- Загрузка видео (до 10 МБ, отправка только по кнопке) -->
     <div id="upload-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'upload-sheet')">
         <div class="sheet">
             <div class="sheet-header">
                 <h3 class="sheet-title">Загрузить видео (макс. 10 МБ)</h3>
                 <button class="close-btn" onclick="closeSheet('upload-sheet')">✕</button>
             </div>
-            <form class="stack-form" onsubmit="uploadVideo(event)">
+            <form id="upload-form" class="stack-form" onsubmit="uploadVideo(event)">
                 <input id="upload-file" class="field" type="file" accept="video/mp4,video/webm,video/quicktime" required>
+                <div id="upload-file-info" class="label-hint">Файл не выбран</div>
                 <input id="upload-title" class="field" type="text" maxlength="80" placeholder="Название ролика" required>
                 <input id="upload-tags" class="field" type="text" maxlength="120" placeholder="Теги через пробел (например: мем игры нарезка)">
                 <button id="upload-submit" class="primary-btn" type="submit">Опубликовать</button>
@@ -458,16 +486,17 @@
             theme: 'dark',
             speed: 1,
             unmutedStart: true
-        }, JSON.parse(localStorage.getItem('v4_prefs') || '{}'));
+        }, JSON.parse(localStorage.getItem('v6_prefs') || '{}'));
 
         let currentUser = null;
         let currentProfile = null;
-        let profilesMap = {}; // user_id -> { id, username, avatar_url }
+        let profilesMap = {};
         let feedItems = [];
         let unviewedItems = [], history = [], historyIdx = -1;
         let startY = 0, currentY = 0, isDragging = false, isAnimating = false, movedDistance = 0;
         let currentIdx = 1;
         let isSeeking = false;
+        let isUploadingVideo = false;
 
         const fill = document.getElementById('progress-fill');
         const progressContainer = document.getElementById('progress-container');
@@ -475,7 +504,21 @@
         const app = document.getElementById('app');
         const pauseIndicator = document.getElementById('pause-indicator');
 
-        function savePrefs() { localStorage.setItem('v4_prefs', JSON.stringify(prefs)); }
+        // Только показываем размер файла при выборе — никакой загрузки до сабмита формы
+        document.getElementById('upload-file').addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            const infoEl = document.getElementById('upload-file-info');
+            if (!file) {
+                infoEl.innerText = 'Файл не выбран';
+                return;
+            }
+            const mb = (file.size / (1024 * 1024)).toFixed(2);
+            infoEl.innerText = file.size > MAX_VIDEO_BYTES
+                ? `Выбрано: ${file.name} (${mb} МБ) — превышает лимит 10 МБ`
+                : `Выбрано: ${file.name} (${mb} МБ) — нажми «Опубликовать» для загрузки`;
+        });
+
+        function savePrefs() { localStorage.setItem('v6_prefs', JSON.stringify(prefs)); }
 
         function showToast(text) {
             const toast = document.getElementById('toast');
@@ -599,6 +642,8 @@
             showToast('Вход выполнен');
             await loadProfilesMap();
             await refreshAuthState();
+            await hydrateLikesAndComments(feedItems);
+            refreshSocialUI();
             closeSheet('auth-sheet');
         }
 
@@ -645,10 +690,8 @@
             let avatarUrl = currentProfile?.avatar_url || '';
             const file = avatarInput.files[0];
 
-            if (file) {
-                if (file.size > MAX_AVATAR_BYTES) {
-                    return showToast('Аватарка больше 500 КБ — выбери файл поменьше');
-                }
+            if (file && file.size > MAX_AVATAR_BYTES) {
+                return showToast('Аватарка больше 500 КБ — выбери файл поменьше');
             }
 
             btn.disabled = true;
@@ -695,12 +738,19 @@
             }
         }
 
+        function isVideoUrl(url) {
+            return /\.(mp4|webm|mov|m4v)(\?|$)/i.test(url || '');
+        }
+
         function openProfileByUserId(userId, fallbackName = 'user') {
             const prof = profilesMap[userId] || { id: userId, username: fallbackName, avatar_url: '' };
-            const userPosts = feedItems.filter(it => (it.authorId && it.authorId === userId) || (!it.authorId && it.author === prof.username));
+            const userPosts = feedItems.filter(it =>
+                (it.authorId && userId && it.authorId === userId) ||
+                (!it.authorId && !userId && getAuthorDisplay(it) === prof.username)
+            );
 
             document.getElementById('profile-sheet-name').innerText = `@${prof.username}`;
-            document.getElementById('profile-sheet-stats').innerText = `Видео: ${userPosts.length}`;
+            document.getElementById('profile-sheet-stats').innerText = `${userPosts.length} видео`;
 
             const avImg = document.getElementById('profile-sheet-avatar');
             if (prof.avatar_url) {
@@ -711,19 +761,26 @@
                 avImg.style.display = 'none';
             }
 
-            const listEl = document.getElementById('profile-videos-list');
+            const gridEl = document.getElementById('profile-videos-grid');
             if (!userPosts.length) {
-                listEl.innerHTML = `<div class="comment-item">У этого пользователя пока нет видео</div>`;
+                gridEl.style.gridTemplateColumns = '1fr';
+                gridEl.innerHTML = `<div class="comment-item">У этого пользователя пока нет видео</div>`;
             } else {
-                listEl.innerHTML = userPosts.map(it => `
-                    <div class="search-item" onclick="closeSheet('profile-sheet'); jumpToItemById('${it.id}')">
-                        <div>
-                            <div><strong>${escapeHtml(it.title)}</strong></div>
-                            <div class="comment-meta">${escapeHtml(it.tags || '')}</div>
+                gridEl.style.gridTemplateColumns = 'repeat(3, 1fr)';
+                gridEl.innerHTML = userPosts.map(it => {
+                    const mediaTag = isVideoUrl(it.url)
+                        ? `<video src="${escapeHtml(it.url)}#t=0.2" preload="metadata" muted playsinline></video>`
+                        : `<img src="${escapeHtml(it.url)}" alt="" loading="lazy">`;
+                    return `
+                        <div class="tiktok-tile" onclick="closeSheet('profile-sheet'); jumpToItemById('${it.id}')">
+                            ${mediaTag}
+                            <div class="tiktok-tile-overlay">
+                                <div class="tiktok-tile-title">${escapeHtml(it.title)}</div>
+                                <div class="tiktok-tile-likes">❤️ ${it.likes || 0}</div>
+                            </div>
                         </div>
-                        <span>▶</span>
-                    </div>
-                `).join('');
+                    `;
+                }).join('');
             }
 
             openSheet('profile-sheet');
@@ -741,7 +798,7 @@
             openProfileByUserId(currentUser.id, getMyDisplayName());
         }
 
-        // --- ЗАГРУЗКА ВИДЕО (ДО 10 МБ) ---
+        // --- ЗАГРУЗКА ВИДЕО (ДО 10 МБ, СТРОГО ПО ОТПРАВКЕ ФОРМЫ) ---
         function openUploadSheet() {
             if (!currentUser) {
                 showToast('Сначала войди в аккаунт');
@@ -753,19 +810,22 @@
 
         async function uploadVideo(e) {
             e.preventDefault();
+            if (isUploadingVideo) return;
             if (!currentUser) return showToast('Нужен вход в аккаунт');
 
             const fileInput = document.getElementById('upload-file');
             const titleInput = document.getElementById('upload-title');
             const tagsInput = document.getElementById('upload-tags');
+            const infoEl = document.getElementById('upload-file-info');
             const btn = document.getElementById('upload-submit');
 
-            const file = fileInput.files[0];
-            if (!file) return;
+            const file = fileInput.files && fileInput.files[0];
+            if (!file) return showToast('Сначала выбери видеофайл');
             if (file.size > MAX_VIDEO_BYTES) {
                 return showToast('Лимит 10 МБ: сожми видео перед загрузкой');
             }
 
+            isUploadingVideo = true;
             btn.disabled = true;
             btn.innerText = 'Загрузка...';
 
@@ -787,10 +847,7 @@
                     tags: tagsInput.value.trim(),
                     media_url: pubData.publicUrl,
                     author_name: authorName,
-                    author_id: currentUser.id,
-                    likes_count: 0,
-                    liked_by: [],
-                    comments: []
+                    author_id: currentUser.id
                 }).select().single();
 
                 if (dbErr) throw dbErr;
@@ -798,6 +855,7 @@
                 const newItem = normalizeDbPost(inserted);
                 feedItems.unshift(newItem);
                 fileInput.value = '';
+                infoEl.innerText = 'Файл не выбран';
                 titleInput.value = '';
                 tagsInput.value = '';
                 closeSheet('upload-sheet');
@@ -806,12 +864,64 @@
             } catch (err) {
                 showToast(err.message || 'Ошибка загрузки');
             } finally {
+                isUploadingVideo = false;
                 btn.disabled = false;
                 btn.innerText = 'Опубликовать';
             }
         }
 
-        // --- ЛАЙКИ И КОММЕНТАРИИ ---
+        // --- ЛАЙКИ И КОММЕНТАРИИ В ОТДЕЛЬНЫХ ТАБЛИЦАХ ---
+        async function hydrateLikesAndComments(items) {
+            const dbItems = items.filter(it => it.source === 'db' && it.id);
+            if (!dbItems.length) return;
+
+            const ids = dbItems.map(it => it.id);
+            const mapById = Object.fromEntries(dbItems.map(it => [it.id, it]));
+            dbItems.forEach(it => {
+                it.likes = 0;
+                it.likedByCurrentUser = false;
+                it.comments = [];
+            });
+
+            try {
+                const { data: likesRows } = await sb.from('post_likes').select('post_id, user_id').in('post_id', ids);
+                if (Array.isArray(likesRows)) {
+                    likesRows.forEach(row => {
+                        const target = mapById[row.post_id];
+                        if (!target) return;
+                        target.likes += 1;
+                        if (currentUser && row.user_id === currentUser.id) {
+                            target.likedByCurrentUser = true;
+                        }
+                    });
+                }
+            } catch (_) {}
+
+            try {
+                const { data: commentRows } = await sb
+                    .from('post_comments')
+                    .select('id, post_id, user_id, author_name, text, created_at')
+                    .in('post_id', ids)
+                    .order('created_at', { ascending: false });
+
+                if (Array.isArray(commentRows)) {
+                    commentRows.forEach(row => {
+                        const target = mapById[row.post_id];
+                        if (!target) return;
+                        const timeStr = row.created_at
+                            ? new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                            : '';
+                        target.comments.push({
+                            id: row.id,
+                            author: row.author_name || 'user',
+                            text: row.text,
+                            time: timeStr
+                        });
+                    });
+                }
+            } catch (_) {}
+        }
+
         function getCurrentItem() {
             return history[historyIdx] || null;
         }
@@ -835,9 +945,7 @@
                 chipAv.style.display = 'none';
             }
 
-            const uid = currentUser ? currentUser.id : 'guest';
-            const isLiked = Array.isArray(item.likedByUser) && item.likedByUser.includes(uid);
-            document.getElementById('like-btn').classList.toggle('liked', isLiked);
+            document.getElementById('like-btn').classList.toggle('liked', Boolean(item.likedByCurrentUser));
             document.getElementById('like-count').innerText = item.likes || 0;
             document.getElementById('comment-count').innerText = (item.comments || []).length;
         }
@@ -846,20 +954,52 @@
             const item = getCurrentItem();
             if (!item) return;
 
-            const uid = currentUser ? currentUser.id : 'guest';
-            const set = new Set(item.likedByUser || []);
-            if (set.has(uid)) set.delete(uid);
-            else set.add(uid);
+            if (item.source !== 'db') {
+                item.likedByCurrentUser = !item.likedByCurrentUser;
+                item.likes = Math.max(0, (item.likes || 0) + (item.likedByCurrentUser ? 1 : -1));
+                refreshSocialUI();
+                return;
+            }
 
-            item.likedByUser = Array.from(set);
-            item.likes = item.likedByUser.length;
-            refreshSocialUI();
+            if (!currentUser) {
+                showToast('Войди в аккаунт, чтобы ставить лайки');
+                openAuthSheet();
+                return;
+            }
 
-            if (item.source === 'db' && currentUser) {
-                const { error } = await sb.from('posts')
-                    .update({ likes_count: item.likes, liked_by: item.likedByUser })
-                    .eq('id', item.id);
-                if (error) showToast(error.message);
+            const prevLiked = Boolean(item.likedByCurrentUser);
+            const prevCount = item.likes || 0;
+
+            if (prevLiked) {
+                item.likedByCurrentUser = false;
+                item.likes = Math.max(0, prevCount - 1);
+                refreshSocialUI();
+
+                const { error } = await sb.from('post_likes')
+                    .delete()
+                    .eq('post_id', item.id)
+                    .eq('user_id', currentUser.id);
+
+                if (error) {
+                    item.likedByCurrentUser = prevLiked;
+                    item.likes = prevCount;
+                    refreshSocialUI();
+                    showToast(error.message);
+                }
+            } else {
+                item.likedByCurrentUser = true;
+                item.likes = prevCount + 1;
+                refreshSocialUI();
+
+                const { error } = await sb.from('post_likes')
+                    .insert({ post_id: item.id, user_id: currentUser.id });
+
+                if (error) {
+                    item.likedByCurrentUser = prevLiked;
+                    item.likes = prevCount;
+                    refreshSocialUI();
+                    showToast(error.message);
+                }
             }
         }
 
@@ -887,23 +1027,47 @@
             e.preventDefault();
             const item = getCurrentItem();
             if (!item) return;
+
             const input = document.getElementById('comment-input');
             const text = input.value.trim();
             if (!text) return;
 
+            if (item.source === 'db' && !currentUser) {
+                showToast('Войди в аккаунт, чтобы оставлять комментарии');
+                openAuthSheet();
+                return;
+            }
+
             const author = getMyDisplayName();
             const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-            item.comments = [{ author, text, time }, ...(item.comments || [])];
+
+            if (item.source === 'db') {
+                const { data: inserted, error } = await sb.from('post_comments').insert({
+                    post_id: item.id,
+                    user_id: currentUser.id,
+                    author_name: author,
+                    text: text
+                }).select('id, author_name, text, created_at').single();
+
+                if (error) return showToast(error.message);
+
+                const createdTime = inserted?.created_at
+                    ? new Date(inserted.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                    : time;
+
+                item.comments = [{
+                    id: inserted?.id,
+                    author: inserted?.author_name || author,
+                    text: inserted?.text || text,
+                    time: createdTime
+                }, ...(item.comments || [])];
+            } else {
+                item.comments = [{ author, text, time }, ...(item.comments || [])];
+            }
+
             input.value = '';
             renderComments();
             refreshSocialUI();
-
-            if (item.source === 'db' && currentUser) {
-                const { error } = await sb.from('posts')
-                    .update({ comments: item.comments })
-                    .eq('id', item.id);
-                if (error) showToast(error.message);
-            }
         }
 
         // --- ПОИСК ---
@@ -1063,9 +1227,9 @@
                 author: row.author_name || '',
                 authorId: row.author_id || '',
                 url: row.media_url,
-                likes: row.likes_count || 0,
-                likedByUser: Array.isArray(row.liked_by) ? row.liked_by : [],
-                comments: Array.isArray(row.comments) ? row.comments : [],
+                likes: 0,
+                likedByCurrentUser: false,
+                comments: [],
                 source: 'db'
             };
         }
@@ -1094,13 +1258,15 @@
                             authorId: '',
                             url: f.download_url,
                             likes: 0,
-                            likedByUser: [],
+                            likedByCurrentUser: false,
                             comments: [],
                             source: 'gh'
                         });
                     });
                 }
             } catch (_) {}
+
+            await hydrateLikesAndComments(items);
 
             feedItems = items;
             if (!feedItems.length) return;
