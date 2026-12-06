@@ -406,7 +406,6 @@
         </div>
     </div>
 
-    <!-- Профиль как в TikTok -->
     <div id="profile-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'profile-sheet')">
         <div class="sheet">
             <div class="sheet-header">
@@ -422,7 +421,6 @@
         </div>
     </div>
 
-    <!-- Поиск -->
     <div id="search-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'search-sheet')">
         <div class="sheet">
             <div class="sheet-header">
@@ -434,7 +432,6 @@
         </div>
     </div>
 
-    <!-- Загрузка видео -->
     <div id="upload-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'upload-sheet')">
         <div class="sheet">
             <div class="sheet-header">
@@ -451,7 +448,6 @@
         </div>
     </div>
 
-    <!-- Аккаунт, ник и аватарка -->
     <div id="auth-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'auth-sheet')">
         <div class="sheet">
             <div class="sheet-header">
@@ -484,7 +480,6 @@
         </div>
     </div>
 
-    <!-- Комментарии -->
     <div id="comments-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'comments-sheet')">
         <div class="sheet">
             <div class="sheet-header">
@@ -503,7 +498,6 @@
         </div>
     </div>
 
-    <!-- Настройки -->
     <div id="settings-sheet" class="sheet-backdrop" onclick="closeOnBackdrop(event, 'settings-sheet')">
         <div class="sheet">
             <div class="sheet-header">
@@ -587,6 +581,15 @@
                 : `Выбрано: ${file.name} (${mb} МБ) — нажми «Опубликовать» для загрузки`;
         });
 
+        function safeMediaUrl(url) {
+            try {
+                const parsed = new URL(String(url || ''));
+                return (parsed.protocol === 'https:' || parsed.protocol === 'http:') ? parsed.href : '';
+            } catch (_) {
+                return '';
+            }
+        }
+
         function savePrefs() { localStorage.setItem('v11_prefs', JSON.stringify(prefs)); }
 
         function showToast(text) {
@@ -642,7 +645,6 @@
             init();
         }
 
-        // --- АЛГОРИТМ РЕКОМЕНДАЦИЙ ("РЕКИ") ---
         function getSeenUrls() {
             try {
                 return JSON.parse(localStorage.getItem('seen_media') || '[]');
@@ -695,7 +697,6 @@
             unviewedItems = rankRecommendations(feedItems, current ? current.id : null);
         }
 
-        // --- БАННЕР И ПРОВЕРКА НОВЫХ ВИДЕО ---
         function updateNewVideoBanner() {
             if (!pendingNewItems.length) {
                 newVideoBanner.classList.remove('visible');
@@ -724,7 +725,7 @@
 
                 const freshItems = latestRows
                     .map(normalizeDbPost)
-                    .filter(it => !existingIds.has(String(it.id)) && !existingUrls.has(it.url));
+                    .filter(it => Boolean(safeMediaUrl(it.url)) && !existingIds.has(String(it.id)) && !existingUrls.has(it.url));
 
                 if (!freshItems.length) return;
 
@@ -787,7 +788,6 @@
             }
         });
 
-        // --- ПРОФИЛИ И АККАУНТ ---
         async function loadProfilesMap() {
             try {
                 const { data } = await sb.from('profiles').select('id, username, avatar_url');
@@ -979,8 +979,9 @@
             document.getElementById('profile-sheet-stats').innerText = `${userPosts.length} видео`;
 
             const avImg = document.getElementById('profile-sheet-avatar');
-            if (prof.avatar_url) {
-                avImg.src = prof.avatar_url;
+            const safeProfAvatar = safeMediaUrl(prof.avatar_url);
+            if (safeProfAvatar) {
+                avImg.src = safeProfAvatar;
                 avImg.style.display = 'block';
             } else {
                 avImg.removeAttribute('src');
@@ -994,9 +995,12 @@
             } else {
                 gridEl.style.gridTemplateColumns = 'repeat(3, 1fr)';
                 gridEl.innerHTML = userPosts.map(it => {
-                    const mediaTag = isVideoUrl(it.url)
-                        ? `<video src="${escapeHtml(it.url)}#t=0.2" preload="metadata" muted playsinline></video>`
-                        : `<img src="${escapeHtml(it.url)}" alt="" loading="lazy">`;
+                    const safeUrl = safeMediaUrl(it.url);
+                    const mediaTag = !safeUrl
+                        ? ''
+                        : (isVideoUrl(safeUrl)
+                            ? `<video src="${escapeHtml(safeUrl)}#t=0.2" preload="metadata" muted playsinline></video>`
+                            : `<img src="${escapeHtml(safeUrl)}" alt="" loading="lazy">`);
                     return `
                         <div class="tiktok-tile" onclick="closeSheet('profile-sheet'); jumpToItemById('${escapeHtml(it.id)}')">
                             ${mediaTag}
@@ -1024,7 +1028,6 @@
             openProfileByUserId(currentUser.id, getMyDisplayName());
         }
 
-        // --- ЗАГРУЗКА ВИДЕО ---
         function openUploadSheet() {
             if (!currentUser) {
                 showToast('Сначала войди в аккаунт');
@@ -1066,12 +1069,15 @@
                 if (upErr) throw upErr;
 
                 const { data: pubData } = sb.storage.from('videos').getPublicUrl(filePath);
+                const safePubUrl = safeMediaUrl(pubData?.publicUrl);
+                if (!safePubUrl) throw new Error('Некорректный URL загруженного видео');
+
                 const authorName = getMyDisplayName();
 
                 const { data: inserted, error: dbErr } = await sb.from('posts').insert({
                     title: titleInput.value.trim(),
                     tags: tagsInput.value.trim(),
-                    media_url: pubData.publicUrl,
+                    media_url: safePubUrl,
                     author_name: authorName,
                     author_id: currentUser.id
                 }).select().single();
@@ -1100,7 +1106,6 @@
             }
         }
 
-        // --- ЛАЙКИ ВИДЕО И КОММЕНТАРИЕВ ---
         async function hydrateLikesAndComments(items) {
             if (!items || !items.length) return;
 
@@ -1198,8 +1203,9 @@
             document.getElementById('media-title').innerText = item.title;
             document.getElementById('media-author').innerText = `@${nick}`;
 
-            if (avatarUrl) {
-                chipAv.src = avatarUrl;
+            const safeAvatarUrl = safeMediaUrl(avatarUrl);
+            if (safeAvatarUrl) {
+                chipAv.src = safeAvatarUrl;
                 chipAv.style.display = 'block';
             } else {
                 chipAv.removeAttribute('src');
@@ -1390,9 +1396,9 @@
             const ordered = buildOrderedComments(item.comments);
             list.innerHTML = ordered.map(({ comment: c, isReply }) => {
                 const nick = getUserNickById(c.userId, c.author || 'user');
-                const avatarUrl = getUserAvatarById(c.userId);
-                const avHtml = avatarUrl
-                    ? `<img class="comment-avatar" src="${escapeHtml(avatarUrl)}" alt="">`
+                const safeCommAvatar = safeMediaUrl(getUserAvatarById(c.userId));
+                const avHtml = safeCommAvatar
+                    ? `<img class="comment-avatar" src="${escapeHtml(safeCommAvatar)}" alt="">`
                     : `<span class="comment-avatar" style="display:inline-flex;align-items:center;justify-content:center;font-size:11px;">👤</span>`;
 
                 const canOpenProfile = Boolean(c.userId);
@@ -1511,7 +1517,6 @@
             showToast('Комментарий удалён');
         }
 
-        // --- ПОИСК ---
         function renderSearchResults() {
             const q = document.getElementById('search-input').value.trim().toLowerCase();
             const box = document.getElementById('search-results');
@@ -1560,7 +1565,6 @@
             }[m]));
         }
 
-        // --- ПОДЕЛИТЬСЯ ---
         async function shareCurrent() {
             const item = getCurrentItem();
             if (!item) return;
@@ -1579,7 +1583,6 @@
             }
         }
 
-        // --- МОДАЛКИ ---
         function openSheet(id) {
             setPausedState(true);
             if (id === 'search-sheet') renderSearchResults();
@@ -1588,7 +1591,6 @@
         function closeSheet(id) { document.getElementById(id).classList.remove('open'); }
         function closeOnBackdrop(e, id) { if (e.target.id === id) closeSheet(id); }
 
-        // --- НАДЁЖНАЯ ПАУЗА И ПЕРЕМОТКА ---
         function getActiveVideo() {
             const v = document.getElementById('v' + currentIdx);
             return (v && v.style.display !== 'none') ? v : null;
@@ -1651,7 +1653,6 @@
             seekByClientX(e.clientX);
         });
 
-        // --- ИНИЦИАЛИЗАЦИЯ И ЗАГРУЗКА ЛЕНТЫ ---
         function normalizeDbPost(row) {
             return {
                 id: row.id,
@@ -1676,7 +1677,9 @@
 
             try {
                 const { data: dbRows } = await sb.from('posts').select('*').order('created_at', { ascending: false }).limit(100);
-                if (Array.isArray(dbRows)) items.push(...dbRows.map(normalizeDbPost));
+                if (Array.isArray(dbRows)) {
+                    items.push(...dbRows.map(normalizeDbPost).filter(it => Boolean(safeMediaUrl(it.url))));
+                }
             } catch (_) {}
 
             try {
@@ -1685,6 +1688,8 @@
                 if (Array.isArray(ghData)) {
                     ghData.filter(f => f.type === 'file').forEach(f => {
                         const name = decodeURIComponent(f.name);
+                        const safeGhUrl = safeMediaUrl(f.download_url);
+                        if (!safeGhUrl) return;
                         items.push({
                             id: 'gh_' + name,
                             targetId: 'gh:' + name,
@@ -1693,7 +1698,7 @@
                             author: GH_USER,
                             authorId: '',
                             createdAt: null,
-                            url: f.download_url,
+                            url: safeGhUrl,
                             likes: 0,
                             likedByCurrentUser: false,
                             comments: [],
@@ -1771,8 +1776,12 @@
             }
         }
 
-        function prepareContainer(num, url) {
-            if (!url) return;
+        function prepareContainer(num, rawUrl) {
+            const url = safeMediaUrl(rawUrl);
+            if (!url) {
+                if (num === currentIdx) triggerError();
+                return;
+            }
             const v = document.getElementById('v' + num);
             const i = document.getElementById('i' + num);
             const l = document.getElementById('l' + num);
@@ -1831,7 +1840,6 @@
             setTimeout(() => { errTag.style.display = 'none'; changeVideo(1); }, 1800);
         }
 
-        // --- СВАЙПЫ И КОРОТКИЙ ТАП ПО ЭКРАНУ ---
         function getClientY(e) {
             if (e.touches && e.touches.length) return e.touches[0].clientY;
             if (e.changedTouches && e.changedTouches.length) return e.changedTouches[0].clientY;
