@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>media player v11 by tailznic</title>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1"></script>
     <style>
         :root, [data-theme="dark"] {
             --bg-main: #000000;
@@ -581,10 +581,19 @@
                 : `Выбрано: ${file.name} (${mb} МБ) — нажми «Опубликовать» для загрузки`;
         });
 
+        function isAllowedMediaHost(hostname) {
+            const h = String(hostname || '').toLowerCase();
+            return h === 'wrcvxauvcjiqhaclekpx.supabase.co' ||
+                h === 'raw.githubusercontent.com' ||
+                h === 'objects.githubusercontent.com';
+        }
+
         function safeMediaUrl(url) {
             try {
                 const parsed = new URL(String(url || ''));
-                return (parsed.protocol === 'https:' || parsed.protocol === 'http:') ? parsed.href : '';
+                if (parsed.protocol !== 'https:') return '';
+                if (!isAllowedMediaHost(parsed.hostname)) return '';
+                return parsed.href;
             } catch (_) {
                 return '';
             }
@@ -714,7 +723,7 @@
             try {
                 const { data: latestRows } = await sb
                     .from('posts')
-                    .select('*')
+                    .select('id,title,tags,media_url,author_name,author_id,created_at')
                     .order('created_at', { ascending: false })
                     .limit(20);
 
@@ -989,28 +998,58 @@
             }
 
             const gridEl = document.getElementById('profile-videos-grid');
+            gridEl.replaceChildren();
             if (!userPosts.length) {
                 gridEl.style.gridTemplateColumns = '1fr';
-                gridEl.innerHTML = `<div class="comment-item">У этого пользователя пока нет видео</div>`;
+                const emptyTile = document.createElement('div');
+                emptyTile.className = 'comment-item';
+                emptyTile.textContent = 'У этого пользователя пока нет видео';
+                gridEl.appendChild(emptyTile);
             } else {
                 gridEl.style.gridTemplateColumns = 'repeat(3, 1fr)';
-                gridEl.innerHTML = userPosts.map(it => {
+                userPosts.forEach(it => {
+                    const tile = document.createElement('div');
+                    tile.className = 'tiktok-tile';
+
                     const safeUrl = safeMediaUrl(it.url);
-                    const mediaTag = !safeUrl
-                        ? ''
-                        : (isVideoUrl(safeUrl)
-                            ? `<video src="${escapeHtml(safeUrl)}#t=0.2" preload="metadata" muted playsinline></video>`
-                            : `<img src="${escapeHtml(safeUrl)}" alt="" loading="lazy">`);
-                    return `
-                        <div class="tiktok-tile" onclick="closeSheet('profile-sheet'); jumpToItemById('${escapeHtml(it.id)}')">
-                            ${mediaTag}
-                            <div class="tiktok-tile-overlay">
-                                <div class="tiktok-tile-title">${escapeHtml(it.title)}</div>
-                                <div class="tiktok-tile-likes">❤️ ${it.likes || 0}</div>
-                            </div>
-                        </div>
-                    `;
-                }).join('');
+                    if (safeUrl) {
+                        if (isVideoUrl(safeUrl)) {
+                            const vid = document.createElement('video');
+                            vid.src = `${safeUrl}#t=0.2`;
+                            vid.preload = 'metadata';
+                            vid.muted = true;
+                            vid.playsInline = true;
+                            tile.appendChild(vid);
+                        } else {
+                            const img = document.createElement('img');
+                            img.src = safeUrl;
+                            img.alt = '';
+                            img.loading = 'lazy';
+                            tile.appendChild(img);
+                        }
+                    }
+
+                    const overlay = document.createElement('div');
+                    overlay.className = 'tiktok-tile-overlay';
+
+                    const titleEl = document.createElement('div');
+                    titleEl.className = 'tiktok-tile-title';
+                    titleEl.textContent = it.title || '';
+
+                    const likesEl = document.createElement('div');
+                    likesEl.className = 'tiktok-tile-likes';
+                    likesEl.textContent = `❤️ ${it.likes || 0}`;
+
+                    overlay.appendChild(titleEl);
+                    overlay.appendChild(likesEl);
+                    tile.appendChild(overlay);
+
+                    tile.addEventListener('click', () => {
+                        closeSheet('profile-sheet');
+                        jumpToItemById(it.id);
+                    });
+                    gridEl.appendChild(tile);
+                });
             }
 
             openSheet('profile-sheet');
@@ -1080,7 +1119,7 @@
                     media_url: safePubUrl,
                     author_name: authorName,
                     author_id: currentUser.id
-                }).select().single();
+                }).select('id,title,tags,media_url,author_name,author_id,created_at').single();
 
                 if (dbErr) throw dbErr;
 
@@ -1388,60 +1427,114 @@
         function renderComments() {
             const item = getCurrentItem();
             const list = document.getElementById('comments-list');
+            list.replaceChildren();
+
             if (!item || !item.comments || !item.comments.length) {
-                list.innerHTML = `<div class="comment-item"><div class="comment-meta">Пока пусто</div>Будь первым, кто оставит комментарий.</div>`;
+                const emptyBox = document.createElement('div');
+                emptyBox.className = 'comment-item';
+                const meta = document.createElement('div');
+                meta.className = 'comment-meta';
+                meta.textContent = 'Пока пусто';
+                emptyBox.appendChild(meta);
+                emptyBox.appendChild(document.createTextNode('Будь первым, кто оставит комментарий.'));
+                list.appendChild(emptyBox);
                 return;
             }
 
             const ordered = buildOrderedComments(item.comments);
-            list.innerHTML = ordered.map(({ comment: c, isReply }) => {
+            ordered.forEach(({ comment: c, isReply }) => {
                 const nick = getUserNickById(c.userId, c.author || 'user');
                 const safeCommAvatar = safeMediaUrl(getUserAvatarById(c.userId));
-                const avHtml = safeCommAvatar
-                    ? `<img class="comment-avatar" src="${escapeHtml(safeCommAvatar)}" alt="">`
-                    : `<span class="comment-avatar" style="display:inline-flex;align-items:center;justify-content:center;font-size:11px;">👤</span>`;
 
-                const canOpenProfile = Boolean(c.userId);
-                const profileClick = canOpenProfile
-                    ? `onclick="openProfileByUserId('${escapeHtml(c.userId)}', '${escapeHtml(nick)}')"`
-                    : '';
+                const card = document.createElement('div');
+                card.className = isReply ? 'comment-item reply-item' : 'comment-item';
 
-                const replyPrefix = c.replyToAuthor
-                    ? `<span class="reply-badge">→ @${escapeHtml(c.replyToAuthor)}</span>`
-                    : '';
+                const top = document.createElement('div');
+                top.className = 'comment-top';
 
-                const isLiked = Boolean(c.likedByCurrentUser);
-                const likeBtn = c.id
-                    ? `<button type="button" class="comment-link-btn ${isLiked ? 'liked' : ''}" onclick="toggleCommentLike('${escapeHtml(c.id)}')">${isLiked ? '❤️' : '🤍'} <span>${c.likes || 0}</span></button>`
-                    : '';
+                const authorBtn = document.createElement('button');
+                authorBtn.type = 'button';
+                authorBtn.className = 'comment-author-btn';
 
-                const isOwn = Boolean(currentUser && c.userId && c.userId === currentUser.id);
-                const deleteBtn = (isOwn && c.id)
-                    ? `<button type="button" class="comment-link-btn danger" onclick="deleteComment('${escapeHtml(c.id)}')">Удалить</button>`
-                    : '';
+                if (safeCommAvatar) {
+                    const avImg = document.createElement('img');
+                    avImg.className = 'comment-avatar';
+                    avImg.src = safeCommAvatar;
+                    avImg.alt = '';
+                    authorBtn.appendChild(avImg);
+                } else {
+                    const avSpan = document.createElement('span');
+                    avSpan.className = 'comment-avatar';
+                    avSpan.style.display = 'inline-flex';
+                    avSpan.style.alignItems = 'center';
+                    avSpan.style.justifyContent = 'center';
+                    avSpan.style.fontSize = '11px';
+                    avSpan.textContent = '👤';
+                    authorBtn.appendChild(avSpan);
+                }
 
-                const replyBtn = c.id
-                    ? `<button type="button" class="comment-link-btn" onclick="startReplyToComment('${escapeHtml(c.id)}', '${escapeHtml(nick)}')">Ответить</button>`
-                    : '';
+                const nickSpan = document.createElement('span');
+                nickSpan.textContent = `@${nick}`;
+                authorBtn.appendChild(nickSpan);
 
-                return `
-                    <div class="comment-item ${isReply ? 'reply-item' : ''}">
-                        <div class="comment-top">
-                            <button type="button" class="comment-author-btn" ${profileClick}>
-                                ${avHtml}
-                                <span>@${escapeHtml(nick)}</span>
-                            </button>
-                            <span class="comment-time">${escapeHtml(c.time || '')}</span>
-                        </div>
-                        <div class="comment-body">${replyPrefix}${escapeHtml(c.text)}</div>
-                        <div class="comment-actions">
-                            ${likeBtn}
-                            ${replyBtn}
-                            ${deleteBtn}
-                        </div>
-                    </div>
-                `;
-            }).join('');
+                if (c.userId) {
+                    authorBtn.addEventListener('click', () => openProfileByUserId(c.userId, nick));
+                }
+
+                const timeSpan = document.createElement('span');
+                timeSpan.className = 'comment-time';
+                timeSpan.textContent = c.time || '';
+
+                top.appendChild(authorBtn);
+                top.appendChild(timeSpan);
+
+                const body = document.createElement('div');
+                body.className = 'comment-body';
+                if (c.replyToAuthor) {
+                    const badge = document.createElement('span');
+                    badge.className = 'reply-badge';
+                    badge.textContent = `→ @${c.replyToAuthor}`;
+                    body.appendChild(badge);
+                }
+                body.appendChild(document.createTextNode(c.text || ''));
+
+                const actions = document.createElement('div');
+                actions.className = 'comment-actions';
+
+                if (c.id) {
+                    const isLiked = Boolean(c.likedByCurrentUser);
+                    const likeBtn = document.createElement('button');
+                    likeBtn.type = 'button';
+                    likeBtn.className = isLiked ? 'comment-link-btn liked' : 'comment-link-btn';
+                    likeBtn.appendChild(document.createTextNode(`${isLiked ? '❤️' : '🤍'} `));
+                    const likeNum = document.createElement('span');
+                    likeNum.textContent = String(c.likes || 0);
+                    likeBtn.appendChild(likeNum);
+                    likeBtn.addEventListener('click', () => toggleCommentLike(c.id));
+                    actions.appendChild(likeBtn);
+
+                    const replyBtn = document.createElement('button');
+                    replyBtn.type = 'button';
+                    replyBtn.className = 'comment-link-btn';
+                    replyBtn.textContent = 'Ответить';
+                    replyBtn.addEventListener('click', () => startReplyToComment(c.id, nick));
+                    actions.appendChild(replyBtn);
+
+                    if (currentUser && c.userId && c.userId === currentUser.id) {
+                        const delBtn = document.createElement('button');
+                        delBtn.type = 'button';
+                        delBtn.className = 'comment-link-btn danger';
+                        delBtn.textContent = 'Удалить';
+                        delBtn.addEventListener('click', () => deleteComment(c.id));
+                        actions.appendChild(delBtn);
+                    }
+                }
+
+                card.appendChild(top);
+                card.appendChild(body);
+                card.appendChild(actions);
+                list.appendChild(card);
+            });
         }
 
         async function submitComment(e) {
@@ -1520,6 +1613,8 @@
         function renderSearchResults() {
             const q = document.getElementById('search-input').value.trim().toLowerCase();
             const box = document.getElementById('search-results');
+            box.replaceChildren();
+
             const matches = feedItems.filter(it => {
                 const nick = getAuthorDisplay(it).toLowerCase();
                 return it.title.toLowerCase().includes(q) ||
@@ -1528,19 +1623,38 @@
             }).slice(0, 30);
 
             if (!matches.length) {
-                box.innerHTML = `<div class="comment-item">Ничего не найдено</div>`;
+                const empty = document.createElement('div');
+                empty.className = 'comment-item';
+                empty.textContent = 'Ничего не найдено';
+                box.appendChild(empty);
                 return;
             }
 
-            box.innerHTML = matches.map(it => `
-                <div class="search-item" onclick="selectSearchItem('${escapeHtml(it.id)}')">
-                    <div>
-                        <div><strong>${escapeHtml(it.title)}</strong></div>
-                        <div class="comment-meta">@${escapeHtml(getAuthorDisplay(it))} ${it.tags ? '· ' + escapeHtml(it.tags) : ''}</div>
-                    </div>
-                    <span>▶</span>
-                </div>
-            `).join('');
+            matches.forEach(it => {
+                const row = document.createElement('div');
+                row.className = 'search-item';
+
+                const info = document.createElement('div');
+                const titleDiv = document.createElement('div');
+                const strong = document.createElement('strong');
+                strong.textContent = it.title || '';
+                titleDiv.appendChild(strong);
+
+                const metaDiv = document.createElement('div');
+                metaDiv.className = 'comment-meta';
+                metaDiv.textContent = `@${getAuthorDisplay(it)}${it.tags ? ' · ' + it.tags : ''}`;
+
+                info.appendChild(titleDiv);
+                info.appendChild(metaDiv);
+
+                const playIcon = document.createElement('span');
+                playIcon.textContent = '▶';
+
+                row.appendChild(info);
+                row.appendChild(playIcon);
+                row.addEventListener('click', () => selectSearchItem(it.id));
+                box.appendChild(row);
+            });
         }
 
         function selectSearchItem(id) {
@@ -1676,7 +1790,7 @@
             const items = [];
 
             try {
-                const { data: dbRows } = await sb.from('posts').select('*').order('created_at', { ascending: false }).limit(100);
+                const { data: dbRows } = await sb.from('posts').select('id,title,tags,media_url,author_name,author_id,created_at').order('created_at', { ascending: false }).limit(100);
                 if (Array.isArray(dbRows)) {
                     items.push(...dbRows.map(normalizeDbPost).filter(it => Boolean(safeMediaUrl(it.url))));
                 }
